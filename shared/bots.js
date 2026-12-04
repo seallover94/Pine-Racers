@@ -5,7 +5,7 @@ import { BOT_DIFFICULTY } from './config.js';
 import { driveInput } from './driver.js';
 
 export function createBotBrain(diffKey, rnd = Math.random) {
-  const diff = BOT_DIFFICULTY[diffKey] || BOT_DIFFICULTY.medium;
+  const diff = Object.prototype.hasOwnProperty.call(BOT_DIFFICULTY, diffKey) ? BOT_DIFFICULTY[diffKey] : BOT_DIFFICULTY.medium;
   return {
     diff,
     baseSkill: diff.skill * (0.98 + rnd() * 0.04),

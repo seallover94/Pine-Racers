@@ -1,10 +1,13 @@
 // Lobby, rooms, chat and the server side of a race (bots, items, results).
 import crypto from 'node:crypto';
-import { MAX_PLAYERS, TICK_RATE, CARS, PAINT_COLORS, MODES, LAP_OPTIONS, BOT_DIFFICULTY, cleanStyle } from '../shared/config.js';
+import { MAX_PLAYERS, TICK_RATE, PAINT_COLORS, MODES, LAP_OPTIONS, BOT_DIFFICULTY, cleanStyle, has } from '../shared/config.js';
 import { TRACK_DEFS, DEFAULT_TRACK } from '../shared/track.js';
 import { RaceSim } from '../shared/race-sim.js';
 import { WEATHER } from '../shared/weather.js';
 import { RANKED_RULES, MIN_RANKED_PLAYERS } from '../shared/ranked.js';
+import { cleanChat, nameProblem } from '../shared/moderation.js';
+
+const MAX_ROOMS = 300;
 
 const randomTrack = () => { const ids = Object.keys(TRACK_DEFS); return ids[Math.floor(Math.random() * ids.length)]; };
 
@@ -23,7 +26,10 @@ export class Lobby {
   }
 
   connect(ws, ip) {
-    const c = { id: nextClientId++, ws, ip, user: null, name: null, room: null, car: 'sports', color: PAINT_COLORS[0], ready: false, chatAt: 0 };
+    const c = {
+      id: nextClientId++, ws, ip, user: null, name: null, room: null, car: 'sports', color: PAINT_COLORS[0], ready: false,
+      chatAt: 0, chatTimes: [], lastChats: [], mutedUntil: 0, reports: [], joinFails: 0, actionAt: 0,
+    };
     this.clients.add(c);
     this.send(c, { t: 'hello', id: c.id, serverTime: Date.now() });
     return c;
@@ -77,17 +83,24 @@ export class Lobby {
     }
     if (!c.user) return; // everything else needs a signed-in player
     const room = c.room;
+    // creating, joining and leaving rooms: at most a few times a second
+    const busy = () => { const now = Date.now(); if (now - c.actionAt < 400) return true; c.actionAt = now; return false; };
     switch (msg.t) {
       case 'rooms': this.send(c, { t: 'rooms', list: this.roomList() }); break;
+      case 'report': this.report(c, msg); break;
       case 'create': {
+        if (busy()) break;
+        if (this.rooms.size >= MAX_ROOMS) { this.send(c, { t: 'error', msg: 'The server is full right now. Try again soon.' }); break; }
         if (room) room.removeClient(c);
-        const name = cleanText(msg.name, 28) || `${c.name}'s room`;
+        let name = cleanText(msg.name, 28);
+        if (!name || nameProblem(name)) name = `${c.name}'s room`;
         const r = new Room(this, this.newCode(), name, !!msg.private);
         this.rooms.set(r.id, r);
         r.addClient(c);
         break;
       }
       case 'ranked': {
+        if (busy()) break;
         if (room && room.ranked && room.state === 'lobby') break;
         if (room) room.removeClient(c);
         let r = [...this.rooms.values()].find((x) => x.ranked && x.state === 'lobby' && x.clients.length < MAX_PLAYERS);
@@ -99,12 +112,20 @@ export class Lobby {
         break;
       }
       case 'join': {
+        if (busy()) break;
+        // guessing private room codes: after 10 wrong codes, wait a while
+        if (c.joinFails >= 10) { this.send(c, { t: 'error', msg: 'Too many wrong codes. Wait a minute.' }); break; }
         let r = null;
         if (msg.code) {
-          const code = String(msg.code).toUpperCase().trim();
+          const code = String(msg.code).toUpperCase().trim().slice(0, 8);
           r = [...this.rooms.values()].find((x) => x.code === code);
-        } else if (msg.id) r = this.rooms.get(msg.id);
-        if (!r) { this.send(c, { t: 'error', msg: 'Room not found. Check the code.' }); break; }
+        } else if (msg.id) r = this.rooms.get(String(msg.id));
+        if (!r) {
+          c.joinFails++;
+          setTimeout(() => { c.joinFails = Math.max(0, c.joinFails - 1); }, 60000);
+          this.send(c, { t: 'error', msg: 'Room not found. Check the code.' });
+          break;
+        }
         if (r === room) break;
         if (r.state !== 'lobby') { this.send(c, { t: 'error', msg: 'That race has already started. Try again in a moment.' }); break; }
         if (r.clients.length >= MAX_PLAYERS) { this.send(c, { t: 'error', msg: 'That room is full.' }); break; }
@@ -129,6 +150,29 @@ export class Lobby {
   removeRoom(r) {
     this.rooms.delete(r.id);
     this.listDirty = true;
+  }
+
+  // A player reports someone: saved with the room's recent chat for review
+  report(c, msg) {
+    const now = Date.now();
+    c.reports = c.reports.filter((t) => now - t < 600000);
+    if (c.reports.length >= 3) { this.send(c, { t: 'error', msg: 'You have sent a lot of reports. Thanks, we will look at them.' }); return; }
+    const target = String(msg.name || '').slice(0, 20).toLowerCase();
+    if (!/^[a-z0-9_]{3,16}$/.test(target) || target === c.user || !this.accounts.users[target]) { this.send(c, { t: 'error', msg: 'Could not find that player.' }); return; }
+    c.reports.push(now);
+    const context = c.room ? c.room.chatLog.map((l) => `${l.from}: ${l.text}`).join('\n') : '';
+    this.accounts.report(c.user, target, cleanText(msg.reason, 200), context);
+    this.send(c, { t: 'reported', name: target });
+  }
+
+  // anyone banned while connected is signed out
+  kickBanned() {
+    for (const c of this.clients) {
+      if (c.user && this.accounts.isBanned(c.user)) {
+        this.send(c, { t: 'kicked', msg: 'This account has been banned.' });
+        try { c.ws.close(); } catch { /* ignore */ }
+      }
+    }
   }
 
   tick() {
@@ -156,6 +200,7 @@ class Room {
     this.countdownAt = 0;
     if (ranked) this.settings = { ...RANKED_RULES, track: randomTrack(), ranked: true };
     this.race = null;
+    this.chatLog = []; // the last lines of chat, attached to reports
   }
 
   summary() {
@@ -217,13 +262,13 @@ class Room {
     switch (msg.t) {
       case 'settings':
         if (!isHost || this.state !== 'lobby' || this.ranked) return;
-        if (MODES[msg.mode]) this.settings.mode = msg.mode;
+        if (has(MODES, msg.mode)) this.settings.mode = msg.mode;
         if (LAP_OPTIONS.includes(msg.laps)) this.settings.laps = msg.laps;
         if (typeof msg.bots === 'boolean') this.settings.bots = msg.bots;
-        if (BOT_DIFFICULTY[msg.diff]) this.settings.diff = msg.diff;
-        if (TRACK_DEFS[msg.track]) this.settings.track = msg.track;
-        if (WEATHER[msg.weather] || msg.weather === 'random') this.settings.weather = msg.weather;
-        if (typeof msg.name === 'string' && cleanText(msg.name, 28)) this.name = cleanText(msg.name, 28);
+        if (has(BOT_DIFFICULTY, msg.diff)) this.settings.diff = msg.diff;
+        if (has(TRACK_DEFS, msg.track)) this.settings.track = msg.track;
+        if (has(WEATHER, msg.weather) || msg.weather === 'random') this.settings.weather = msg.weather;
+        if (typeof msg.name === 'string' && cleanText(msg.name, 28) && !nameProblem(cleanText(msg.name, 28))) this.name = cleanText(msg.name, 28);
         this.pushState();
         break;
       case 'ready':
@@ -233,10 +278,26 @@ class Room {
         break;
       case 'chat': {
         const now = Date.now();
+        if (now < c.mutedUntil) {
+          this.lobby.send(c, { t: 'chat', sys: true, text: `You are muted for ${Math.ceil((c.mutedUntil - now) / 1000)} more seconds for spamming.` });
+          return;
+        }
         if (now - c.chatAt < 600) return;
-        const text = cleanText(msg.text, 160);
-        if (!text) return;
+        const raw = cleanText(msg.text, 160);
+        if (!raw) return;
         c.chatAt = now;
+        // spam: more than 5 messages in 8 seconds, or the same thing 3 times
+        c.chatTimes = c.chatTimes.filter((t) => now - t < 8000);
+        c.chatTimes.push(now);
+        c.lastChats = [...c.lastChats.slice(-4), raw.toLowerCase()];
+        if (c.chatTimes.length > 5 || c.lastChats.filter((x) => x === raw.toLowerCase()).length >= 3) {
+          c.mutedUntil = now + 30000;
+          c.chatTimes = []; c.lastChats = [];
+          this.lobby.send(c, { t: 'chat', sys: true, text: 'Slow down! You are muted for 30 seconds.' });
+          return;
+        }
+        const text = cleanChat(raw);
+        this.chatLog = [...this.chatLog.slice(-29), { from: c.name, text: raw, at: now }];
         this.broadcast({ t: 'chat', from: c.name, color: c.color, text });
         break;
       }
@@ -269,7 +330,7 @@ class Room {
     this.state = 'racing';
     if (this.ranked) {
       this.settings.track = randomTrack(); // a fresh track (and weather) every ranked race
-      this.rankedField = this.clients.map((c) => ({ client: c, key: c.user, name: c.name }));
+      this.rankedField = this.clients.map((c) => ({ client: c, key: c.user, name: c.name, ip: c.ip }));
     }
     const humans = this.clients.map((c) => ({ client: c, name: c.name, car: c.car, color: c.color, style: c.style }));
     this.race = new RaceSim(this.settings, humans, {
@@ -304,7 +365,13 @@ class Room {
     const field = this.rankedField;
     this.rankedField = null;
     if (field.length < MIN_RANKED_PLAYERS) return;
-    const placeOf = (p) => results.find((r) => !r.bot && r.name === p.name)?.place ?? 99;
+    // two accounts on one connection could feed each other wins: those races don't count
+    if (new Set(field.map((p) => p.ip)).size < field.length && process.env.RANKED_SAME_IP !== '1') {
+      this.system('This ranked race did not count: two players were on the same internet connection.');
+      return;
+    }
+    // a racer the referee caught cheating counts as last
+    const placeOf = (p) => { const r = results.find((x) => !x.bot && x.name === p.name); return !r || r.dq ? 99 : r.place; };
     const order = [...field].sort((a, b) => placeOf(a) - placeOf(b));
     const list = order.map((p, i) => ({ key: p.key, place: placeOf(p) === 99 ? field.length : i + 1 }));
     const res = this.lobby.accounts.applyRanked(list);

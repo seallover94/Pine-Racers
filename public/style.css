@@ -205,6 +205,8 @@ input[type=range]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 4px va
 .players li { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; min-height: 46px; }
 .players li.me { border-color: rgba(255, 122, 48, 0.5); }
 .players li.empty { color: var(--faint); border-style: dashed; font-size: 13px; justify-content: center; }
+.players .pl-act { background: transparent; border: 1px solid var(--line); color: var(--muted); border-radius: 5px; font-size: 11px; padding: 3px 7px; cursor: pointer; font-family: var(--cond); letter-spacing: 0.05em; text-transform: uppercase; }
+.players .pl-act:hover, .players .pl-act:focus-visible { color: var(--text); border-color: var(--line-strong); outline: none; }
 .players .who { flex: 1; display: grid; line-height: 1.2; }
 .players .who small { color: var(--muted); font-size: 12px; }
 .players .st { font-size: 11px; font-family: var(--cond); text-transform: uppercase; letter-spacing: 0.1em; color: var(--faint); }

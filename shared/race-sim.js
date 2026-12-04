@@ -11,13 +11,17 @@
 //   onRecord(client, place, best, trackId)   a human's result, for their stats
 // }
 import { MAX_PLAYERS, SNAPSHOT_RATE, COUNTDOWN_MS, PAINT_COLORS, BOT_NAMES, CAR_IDS, rollItem, cleanStyle, randomStyle } from './config.js';
-import { getTrack, initLap, updateLap, raceProgress } from './track.js';
+import { getTrack, initLap, updateLap, raceProgress, SECTORS } from './track.js';
 import { createKart, stepKart, collideKarts, placeKart, driftLevel } from './physics.js';
 import { pickWeather, weatherGrip } from './weather.js';
 import { createBotBrain, botInput } from './bots.js';
 
 const BOT_OPTS = { fenceWalls: true }; // bots treat fences as walls
 const num = (v, d = 0) => (typeof v === 'number' && isFinite(v) ? v : d);
+const clampAbs = (v, m) => Math.max(-m, Math.min(m, v));
+// Faster than any car can go, even fully upgraded on a boost pad downhill
+// (85 m/s = 306 km/h). Anything quicker between two updates is a cheat.
+const MAX_SPEED = 85;
 const r2 = (v) => Math.round(v * 100) / 100;
 let entityId = 1;
 
@@ -102,6 +106,7 @@ export class RaceSim {
 
   ranking() {
     return this.racers.filter((r) => !r.gone).sort((a, b) => {
+      if (a.dq !== b.dq) return a.dq ? 1 : -1; // disqualified racers come last
       if (a.finished && b.finished) return a.time - b.time;
       if (a.finished) return -1;
       if (b.finished) return 1;
@@ -115,21 +120,38 @@ export class RaceSim {
     switch (msg.t) {
       case 's': { // kart state from a player
         const k = r.k;
-        if (r.finished) {
-          k.x = num(msg.x, k.x); k.y = num(msg.y, k.y); k.z = num(msg.z, k.z); k.yaw = num(msg.yaw, k.yaw);
-          k.speed = num(msg.spd); k.vx = num(msg.vx); k.vz = num(msg.vz);
+        const now = this.now();
+        const nx = num(msg.x, k.x), ny = num(msg.y, k.y), nz = num(msg.z, k.z);
+        // Anti-cheat: a car can only move so far between two updates. Moves
+        // that are too far are ignored, unless it's a respawn back onto the
+        // road a little behind where the car was.
+        const dt = Math.max(0.05, (now - (r.lastStateAt || now - 50)) / 1000);
+        const dist = Math.hypot(nx - k.x, nz - k.z);
+        if (dist > MAX_SPEED * dt + 6 && !this.isRespawn(k, nx, nz, dist)) {
+          r.strikes = (r.strikes || 0) + 1;
+          if (r.strikes >= 30 && !r.dq) this.disqualify(r);
           return;
         }
-        k.x = num(msg.x, k.x); k.y = num(msg.y, k.y); k.z = num(msg.z, k.z);
-        k.yaw = num(msg.yaw, k.yaw); k.vx = num(msg.vx); k.vz = num(msg.vz);
-        k.speed = num(msg.spd); k.drift = Math.sign(num(msg.dr)); k.dl = num(msg.dl) | 0;
-        k.boost = msg.b ? 0.1 : 0; k.spin = msg.sp ? 0.1 : 0; k.onGround = !msg.air; k.steer = num(msg.st);
-        k.lap = Math.max(0, Math.min(this.laps, num(msg.lap) | 0));
-        k.cp = num(msg.cp, 1) | 0;
-        k.prog = Math.max(0, Math.min(1, num(msg.pr)));
-        k.mainIdx = Math.max(0, Math.min(this.track.N - 1, num(msg.mi) | 0));
+        r.strikes = Math.max(0, (r.strikes || 0) - 0.05);
+        r.lastStateAt = now;
+        k.x = nx; k.y = Math.max(-200, Math.min(500, ny)); k.z = nz;
+        k.yaw = num(msg.yaw, k.yaw); k.vx = clampAbs(num(msg.vx), MAX_SPEED); k.vz = clampAbs(num(msg.vz), MAX_SPEED);
+        k.speed = clampAbs(num(msg.spd), MAX_SPEED);
+        if (r.finished) return;
+        k.drift = Math.sign(num(msg.dr)); k.dl = Math.max(0, Math.min(3, num(msg.dl) | 0));
+        k.boost = msg.b ? 0.1 : 0; k.spin = msg.sp ? 0.1 : 0; k.onGround = !msg.air; k.steer = clampAbs(num(msg.st), 1);
         k.skid = Math.max(0, Math.min(1, num(msg.sk)));
-        r.lastStateAt = this.now();
+        // the referee counts laps itself from where the car really is (the
+        // lap number the player sends is ignored)
+        const g = this.track.query(k.x, k.z, k);
+        k.mainIdx = g.mainIdx;
+        const t = this.raceTime();
+        if (t >= 0 && !r.dq && updateLap(k, this.track)) {
+          const lapTime = t - r.lapStartT;
+          r.lapStartT = t;
+          if (r.best == null || lapTime < r.best) r.best = lapTime;
+          if (k.lap >= this.laps) this.finishRacer(r, t, r.best);
+        }
         break;
       }
       case 'pick': {
@@ -148,17 +170,39 @@ export class RaceSim {
         break;
       }
       case 'finish': {
-        if (r.finished) return;
-        const total = num(msg.total, 0);
-        const minTime = this.laps * 15000;
+        // Only believed when the referee saw the car drive every sector of
+        // its last lap (the line-crossing update may still be on its way).
+        if (r.finished || r.dq) return;
+        const k = r.k;
+        if (k.lap !== this.laps - 1 || k.cp < SECTORS) return;
         const real = this.raceTime();
-        // accept the client's time if it is close to what the referee measured
-        const time = Math.abs(total - real) < 3000 && total > minTime ? total : real;
-        r.k.lap = this.laps;
-        this.finishRacer(r, time, num(msg.best, null));
+        const total = num(msg.total, 0);
+        // the player's own clock is a little more exact: use it if it agrees
+        const time = Math.abs(total - real) < 3000 ? total : real;
+        const lapTime = real - r.lapStartT;
+        if (r.best == null || lapTime < r.best) r.best = lapTime;
+        k.lap = this.laps;
+        this.finishRacer(r, time, r.best);
         break;
       }
     }
+  }
+
+  // A respawn puts the car back on the road a little behind where it was
+  isRespawn(k, nx, nz, dist) {
+    if (dist > 200) return false;
+    const g = this.track.query(nx, nz, {});
+    if (g.out || Math.abs(g.lat) > (this.track.roadHalf[g.mainIdx] || 8) + 1) return false;
+    const N = this.track.N;
+    const ahead = ((g.mainIdx - k.mainIdx) % N + N) % N;
+    return ahead > N - 260 || ahead < 12; // behind the old spot (or right beside it)
+  }
+
+  // Too many impossible moves: out of the race (and last in the results)
+  disqualify(r) {
+    r.dq = true;
+    if (r.client) this.hooks.sendTo(r.client, { t: 'error', msg: 'You were removed from this race for impossible movement. If that was lag, try a steadier connection.' });
+    this.hooks.broadcast({ t: 'fx', kind: 'dq', rid: r.rid });
   }
 
   takeBox(r, b) {
@@ -437,11 +481,12 @@ export class RaceSim {
           est = true;
         } else time = null;
       }
-      return { rid: r.rid, name: r.name, car: r.car, color: r.color, style: r.style, bot: r.bot, time, best: r.best, est, place: idx + 1, finished: r.finished };
+      if (r.dq) time = null;
+      return { rid: r.rid, name: r.name, car: r.car, color: r.color, style: r.style, bot: r.bot, time, best: r.dq ? null : r.best, est, place: idx + 1, finished: r.finished && !r.dq, dq: !!r.dq };
     });
     for (const res of results) {
       const r = this.racers.find((x) => x.rid === res.rid);
-      if (r && r.client && this.hooks.onRecord) this.hooks.onRecord(r.client, res.place, res.best, this.track.id, results.length, this.laps);
+      if (r && r.client && !r.dq && this.hooks.onRecord) this.hooks.onRecord(r.client, res.place, res.best, this.track.id, results.length, this.laps);
     }
     this.hooks.onEnd(results);
   }

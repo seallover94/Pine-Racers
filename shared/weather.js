@@ -9,14 +9,15 @@ export const WEATHER = {
   night: { name: 'Night',     grip: 1,    desc: 'Racing in the dark by headlight and moonlight.' },
 };
 export const WEATHER_IDS = Object.keys(WEATHER);
+const known = (id) => typeof id === 'string' && Object.prototype.hasOwnProperty.call(WEATHER, id);
 
 // 'random' (or anything unknown) picks one; clear comes up a little more often
 export function pickWeather(id, rnd = Math.random) {
-  if (WEATHER[id]) return id;
+  if (known(id)) return id;
   const bag = ['clear', 'clear', 'rain', 'snow', 'fog', 'night'];
   return bag[Math.floor(rnd() * bag.length)];
 }
 
 export function weatherGrip(id) {
-  return (WEATHER[id] || WEATHER.clear).grip;
+  return (known(id) ? WEATHER[id] : WEATHER.clear).grip;
 }

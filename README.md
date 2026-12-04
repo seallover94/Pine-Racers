@@ -7,7 +7,7 @@ upgrade.
 
 ## Run it
 
-Needs Node.js 18 or newer.
+Needs Node.js 22.13 or newer (it uses Node's built-in SQLite).
 
 ```
 npm install
@@ -17,12 +17,70 @@ npm start
 Then open http://localhost:3000. Friends on the same network can join with
 your computer's address (for example http://192.168.1.20:3000).
 
-Accounts are saved in `data/` (created on first run, never committed).
+Accounts are saved in a SQLite database in `data/` (created on first run,
+never committed). A copy is saved every day in `data/backups/` and the last 7
+are kept. Old `users.json` saves are moved into the database automatically.
+
+## Putting it online
+
+On a host (Railway, Render, Fly.io, a VPS):
+
+| Setting | Value | Why |
+| --- | --- | --- |
+| `TRUST_PROXY` | `1` | The host's proxy passes on each player's real address. Without this, sign-in limits treat every player as one person. |
+| `DATA_DIR` | a folder on a persistent disk or volume, e.g. `/data` | Accounts must survive restarts and updates. |
+| `PORT` | set by the host | |
+
+Use the host's HTTPS address; the game switches to secure connections by
+itself.
+
+## Safety features
+
+- **Online races are refereed by the server.** It counts every lap itself
+  from where each car really is, ignores moves faster than any car can go
+  (with an allowance for respawns), and disqualifies racers who keep trying.
+  A player can't just claim to have finished.
+- **Rewards from races run in the browser** (against the AI, time trials,
+  cups, daily challenges) need a ticket the server hands out when the race
+  starts. They are only paid if enough real time has passed for that race,
+  races can't overlap, time-trial laps faster than physically possible are
+  rejected, and these coins are capped at 4,000 a day.
+- **Accounts:** passwords hashed with scrypt; at least 8 characters, and
+  common passwords refused. Sign-in limits per address and per account,
+  limited sign-ups per address, at most 10 devices signed in per account.
+- **Moderation:** swearing is starred out of chat, slurs block the whole
+  message, rude or staff-looking usernames and room names are refused, chat
+  spammers are muted for 30 s. Players can mute others and report them; the
+  report saves the room's recent chat for review. Ranked races between two
+  accounts on the same internet connection don't count.
+- **Server hardening:** strict Content-Security-Policy and other security
+  headers, no path tricks to read server files, rate limits on every request
+  and on game connection messages, connections from other websites refused,
+  limits on connections per address, and an error in one request can't take
+  the server down.
+
+## Moderator commands
+
+Run from the game's folder (also works while the game is running):
+
+```
+npm run admin -- reports                  # open reports with the chat around them
+npm run admin -- resolve 3                # mark report #3 as dealt with
+npm run admin -- ban SomePlayer 7 abuse   # ban for 7 days (leave out days = forever)
+npm run admin -- unban SomePlayer
+npm run admin -- bans                     # who is banned
+npm run admin -- user SomePlayer          # coins, cars, rating
+npm run admin -- log 50                   # recent security events
+```
+
+A ban signs the player out everywhere within 15 seconds.
 
 ## Where things are
 
-- `server/`: the web and WebSocket server, accounts, lobby and rooms
+- `server/`: the web and WebSocket server, accounts and database, lobby and
+  rooms, security helpers, moderator commands
 - `shared/`: code used by both the server and the browser: physics, tracks,
-  the race referee, AI drivers, cars and items, cups, weather, ranked ratings
+  the race referee, AI drivers, cars and items, cups, weather, ranked ratings,
+  the chat filter
 - `public/`: the game in the browser (three.js), menus, HUD, sound
 - `public/assets/`: music, sound effects and car models (see `CREDITS.txt`)

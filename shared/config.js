@@ -86,6 +86,9 @@ export const CARS = {
   },
 };
 export const CAR_IDS = Object.keys(CARS);
+// Is `key` really one of the entries of `obj`? (Plain lookups like CARS[name]
+// are fooled by names such as "constructor" or "__proto__".)
+export function has(obj, key) { return typeof key === 'string' && Object.prototype.hasOwnProperty.call(obj, key); }
 // Everyone starts with this car and buys the rest with coins from racing
 export const STARTER_CAR = 'coupe';
 // cars in the order of their price (cheapest first) for the garage
@@ -205,7 +208,7 @@ export function cleanStyle(s) {
   const out = { accent: null, wheels: 'stock', number: 0 };
   if (!s || typeof s !== 'object') return out;
   if (typeof s.accent === 'string' && /^#[0-9a-fA-F]{6}$/.test(s.accent)) out.accent = s.accent.toLowerCase();
-  if (WHEEL_STYLES[s.wheels]) out.wheels = s.wheels;
+  if (has(WHEEL_STYLES, s.wheels)) out.wheels = s.wheels;
   const n = Number(s.number);
   if (Number.isInteger(n) && n >= 0 && n <= 99) out.number = n;
   return out;

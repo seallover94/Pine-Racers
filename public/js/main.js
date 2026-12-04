@@ -500,7 +500,20 @@ net.on('left', (m) => {
   if (m.msg) toast(m.msg);
   if (!S.racing && S.screen === 'room') show('lobby'); // (not when you chose to go elsewhere)
 });
+// players you muted: their chat is hidden (remembered on this computer)
+let muted = new Set();
+try { muted = new Set(JSON.parse(localStorage.getItem('pr_muted') || '[]')); } catch { /* none */ }
+function isMuted(name) { return muted.has(String(name).toLowerCase()); }
+function setMuted(name, on) {
+  const k = String(name).toLowerCase();
+  if (on) muted.add(k); else muted.delete(k);
+  try { localStorage.setItem('pr_muted', JSON.stringify([...muted].slice(-200))); } catch { /* ignore */ }
+  toast(on ? `${name} is muted. You won't see their chat.` : `${name} is unmuted.`);
+}
+net.on('reported', (m) => toast(`Thanks. Your report about ${m.name} was sent.`));
+
 net.on('chat', (m) => {
+  if (!m.sys && isMuted(m.from)) return;
   const log = $('chat-log');
   const div = document.createElement('div');
   if (m.sys) { div.className = 'm sys'; div.textContent = m.text; }
@@ -547,11 +560,20 @@ function renderRoom() {
       <span class="sw" style="background:${p.color}"></span>
       <span class="who"><b>${escapeHtml(p.name)}</b><small>${CARS[p.car]?.name || ''}</small></span>
       ${p.host && !r.ranked ? '<span class="st host">Host</span>' : `<span class="st ${p.ready ? 'ready' : ''}">${p.ready ? 'Ready' : 'Not ready'}</span>`}
+      ${p.id !== S.myId ? `<button class="pl-act" data-mute="${escapeHtml(p.name)}" title="Hide their chat">${isMuted(p.name) ? 'Unmute' : 'Mute'}</button><button class="pl-act" data-report="${escapeHtml(p.name)}" title="Report bad behaviour">Report</button>` : ''}
       ${host && p.id !== S.myId ? `<button class="kick" title="Remove ${escapeHtml(p.name)}" data-kick="${p.id}">✕</button>` : ''}
     </li>`);
   for (let i = r.players.length; i < MAX_PLAYERS; i++) items.push(`<li class="empty">${r.settings.bots ? 'AI driver' : 'Empty seat'}</li>`);
   $('room-players').innerHTML = items.join('');
   for (const b of $$('[data-kick]')) b.addEventListener('click', () => net.send({ t: 'kick', id: Number(b.dataset.kick) }));
+  for (const b of $$('[data-mute]')) b.addEventListener('click', () => { setMuted(b.dataset.mute, !isMuted(b.dataset.mute)); renderRoom(); });
+  for (const b of $$('[data-report]')) {
+    b.addEventListener('click', async () => {
+      const name = b.dataset.report;
+      if (!(await confirmBox(`Report ${name}?`, 'A moderator will look at the recent chat in this room. Only report real bad behaviour, like abuse, cheating or spam.', 'Send report'))) return;
+      net.send({ t: 'report', name, reason: 'Reported from the room' });
+    });
+  }
 
   const set = r.settings;
   $('set-track').innerHTML = TRACK_LIST.map((t) => `<button data-v="${t.id}">${escapeHtml(t.name)}</button>`).join('');
@@ -1077,11 +1099,18 @@ $('res-continue').addEventListener('click', () => {
 });
 $('res-retry').addEventListener('click', () => restartRace());
 
+// A race the browser runs gets a ticket from the server when it starts; the
+// reward is only paid against that ticket (so rewards can't be faked).
+async function raceTicket(b) {
+  try { return (await api.call('POST', 'race-start', b)).ticket; } catch { return null; }
+}
+
 // --- offline race against the computer ---
 async function startOffline(cfg) {
   if (!S.profile) return;
   leaveRace();
   S.lastRace = { kind: 'offline', cfg };
+  const ticketP = raceTicket({ kind: 'offline', track: cfg.track, laps: cfg.laps, field: (cfg.bots | 0) + 1, cup: cfg.cup, cupRace: cfg.cupRace });
   await ensureTrack(cfg.track);
   const local = new LocalNet(
     { mode: cfg.mode, laps: cfg.laps, bots: cfg.bots > 0, botCount: cfg.bots, diff: cfg.diff, track: cfg.track, roster: cfg.roster, weather: cfg.weather || 'clear' },
@@ -1098,10 +1127,12 @@ async function startOffline(cfg) {
     const mine = list.find((r) => !r.bot);
     if (!mine) return;
     try {
-      const res = await api.call('POST', 'reward', { place: mine.place, field: list.length, laps: cfg.laps });
+      const ticket = await ticketP;
+      if (!ticket) return;
+      const res = await api.call('POST', 'reward', { ticket, place: mine.place });
       setProfile(res.profile);
       if (res.coins) showReward(res.coins);
-    } catch { /* offline is fine */ }
+    } catch (e) { if (e.status === 400) toast(e.message); }
   });
   enterRace(race, { net: local });
 }
@@ -1297,6 +1328,7 @@ async function startTimeTrial(trackId) {
   if (!S.profile) return;
   leaveRace();
   S.lastRace = { kind: 'tt', cfg: { track: trackId } };
+  const ticketP = raceTicket({ kind: 'tt', track: trackId });
   await ensureTrack(trackId);
   const info = {
     startAt: Date.now() + 4500 + COUNTDOWN_MS,
@@ -1311,10 +1343,13 @@ async function startTimeTrial(trackId) {
     onFinished: async (res) => {
       let improved = false;
       try {
-        const out = await api.call('POST', 'timetrial', { track: trackId, bestLap: Math.round(res.bestLap), total: Math.round(res.total) });
-        improved = out.improved;
-        setProfile(out.profile);
-      } catch { /* offline is fine */ }
+        const ticket = await ticketP;
+        if (ticket) {
+          const out = await api.call('POST', 'timetrial', { ticket, bestLap: Math.round(res.bestLap), total: Math.round(res.total) });
+          improved = out.improved;
+          setProfile(out.profile);
+        }
+      } catch (e) { if (e.status === 400) toast(e.message); }
       setTimeout(() => {
         if (!S.racing || S.lastRace?.kind !== 'tt') return;
         const list = [{ place: 1, name: S.profile.username, color: S.color, car: S.car, style: S.style, bot: false, time: res.total, best: res.bestLap }];
@@ -1357,11 +1392,16 @@ async function checkDaily(stats) {
   const done = claimedToday();
   for (const c of dailyChallenges()) {
     if (done.includes(c.id) || !c.test(stats)) continue;
-    try {
-      const res = await api.call('POST', 'daily-claim', { id: c.id, stats });
-      setProfile(res.profile);
-      if (res.coins) { toast(`Challenge complete: ${c.text} (+${res.coins} coins)`); sound.play('item'); }
-    } catch { /* offline: try again next race */ }
+    // the server must have recorded this race first, which can take a few seconds
+    for (const wait of [0, 4000, 12000, 30000]) {
+      if (wait) await new Promise((r) => setTimeout(r, wait));
+      try {
+        const res = await api.call('POST', 'daily-claim', { id: c.id, stats });
+        setProfile(res.profile);
+        if (res.coins) { toast(`Challenge complete: ${c.text} (+${res.coins} coins)`); sound.play('item'); }
+        break;
+      } catch (e) { if (!/No race on record/.test(e.message)) break; }
+    }
   }
 }
 

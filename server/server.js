@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { Accounts } from './accounts.js';
 import { Lobby } from './rooms.js';
+import { UserError, Limiter, clientIp, securityHeaders, inlineScriptHash, originOk } from './security.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = Number(process.env.PORT) || 3000;
@@ -15,6 +16,9 @@ const DATA_DIR = process.env.DATA_DIR || path.join(ROOT, 'data');
 
 const accounts = new Accounts(DATA_DIR);
 const lobby = new Lobby(accounts);
+
+// The CSP allows the page's one inline script (its import map) by hash
+const IMPORT_MAP_HASH = inlineScriptHash(fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8'));
 
 // Folders the browser may read from
 const STATIC = [
@@ -30,20 +34,36 @@ const TYPES = {
   '.woff2': 'font/woff2', '.mp3': 'audio/mpeg', '.ogg': 'audio/ogg', '.wav': 'audio/wav', '.glb': 'model/gltf-binary', '.obj': 'text/plain', '.txt': 'text/plain; charset=utf-8',
 };
 
+// ---------------------------------------------------------------- limits
+const reqLimit = new Limiter(300, 60, 120);        // any request: 300 a minute per address
+const apiLimit = new Limiter(90, 60, 60);          // API calls: 90 a minute per address (bursts of 60)
+const signupLimit = new Limiter(5, 3600, 5);       // new accounts: 5 an hour per address
+const loginLimit = new Limiter(20, 600, 10);       // sign-in attempts: 20 per 10 minutes per address
+const wsPerIp = new Map();                         // open game connections per address
+const MAX_WS_PER_IP = 6;
+const MAX_WS_TOTAL = 2000;
+
 function serveStatic(req, res) {
-  const url = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+  if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405, { Allow: 'GET, HEAD' }); res.end(); return; }
+  let url;
+  try { url = decodeURIComponent(new URL(req.url, 'http://x').pathname); } catch { res.writeHead(400); res.end('Bad request'); return; }
+  if (url.includes('\0') || /(^|\/)\.[^/]/.test(url)) { res.writeHead(404); res.end('Not found'); return; } // no hidden files
   for (const s of STATIC) {
     if (!url.startsWith(s.prefix)) continue;
-    let rel = url.slice(s.prefix.length) || 'index.html';
+    const rel = url.slice(s.prefix.length) || 'index.html';
     const file = path.resolve(s.dir, rel);
-    if (!file.startsWith(s.dir)) break; // no escaping the folder
+    if (file !== s.dir && !file.startsWith(s.dir + path.sep)) break; // no escaping the folder
     fs.stat(file, (err, st) => {
       if (err || !st.isFile()) { res.writeHead(404); res.end('Not found'); return; }
       res.writeHead(200, {
         'Content-Type': TYPES[path.extname(file)] || 'application/octet-stream',
         'Cache-Control': s.prefix === '/vendor/three/' ? 'public, max-age=86400' : 'no-cache',
+        'Content-Length': st.size,
       });
-      fs.createReadStream(file).pipe(res);
+      if (req.method === 'HEAD') { res.end(); return; }
+      const stream = fs.createReadStream(file);
+      stream.on('error', () => res.destroy());
+      stream.pipe(res);
     });
     return;
   }
@@ -52,9 +72,15 @@ function serveStatic(req, res) {
 
 function readBody(req) {
   return new Promise((resolve, reject) => {
+    if (!/^application\/json\b/.test(req.headers['content-type'] || '')) { req.resume(); reject(new UserError('Bad request')); return; }
     let size = 0; const chunks = [];
-    req.on('data', (c) => { size += c.length; if (size > 10000) { reject(new Error('Too big')); req.destroy(); } else chunks.push(c); });
-    req.on('end', () => { try { resolve(JSON.parse(Buffer.concat(chunks).toString() || '{}')); } catch { reject(new Error('Bad JSON')); } });
+    req.on('data', (c) => { size += c.length; if (size > 10000) { reject(new UserError('Too big')); req.destroy(); } else chunks.push(c); });
+    req.on('end', () => {
+      try {
+        const v = JSON.parse(Buffer.concat(chunks).toString() || '{}');
+        resolve(v && typeof v === 'object' && !Array.isArray(v) ? v : {});
+      } catch { reject(new UserError('Bad request')); }
+    });
     req.on('error', reject);
   });
 }
@@ -66,96 +92,103 @@ function json(res, code, data) {
 
 function tokenOf(req) {
   const h = req.headers.authorization || '';
-  return h.startsWith('Bearer ') ? h.slice(7) : null;
+  return h.startsWith('Bearer ') ? h.slice(7, 200) : null;
 }
 
+// routes that need you signed in: (key, body, req) -> reply
+const AUTHED = {
+  'POST timetrial': (key, b) => { const improved = accounts.recordTimeTrial(key, b.ticket, b.bestLap, b.total); return { improved, profile: accounts.profile(key) }; },
+  'POST race-start': (key, b) => ({ ticket: accounts.startRace(key, b) }),
+  'POST reward': (key, b) => { const coins = accounts.rewardOffline(key, b.ticket, b.place); return { coins, profile: accounts.profile(key) }; },
+  'POST daily-claim': (key, b) => { const coins = accounts.claimDaily(key, String(b.id || ''), b.stats); return { coins, profile: accounts.profile(key) }; },
+  'POST tutorial-done': (key) => { const coins = accounts.tutorialDone(key); return { coins, profile: accounts.profile(key) }; },
+  'POST upgrade': (key, b) => { accounts.buyUpgrade(key, String(b.car || ''), String(b.part || '')); return { profile: accounts.profile(key) }; },
+  'POST cup-finish': (key, b) => { const coins = accounts.cupFinish(key, String(b.cup || ''), b.place); return { coins, profile: accounts.profile(key) }; },
+  'POST buy-car': (key, b) => { accounts.buyCar(key, String(b.car || '')); return { profile: accounts.profile(key) }; },
+  'GET me': (key) => ({ profile: accounts.profile(key) }),
+};
+
 async function api(req, res, route) {
-  const ip = req.socket.remoteAddress || '';
+  const ip = clientIp(req);
+  if (!apiLimit.take(ip)) return json(res, 429, { error: 'Slow down a little and try again.' });
   try {
-    if (req.method === 'POST' && route === 'register') {
+    const name = req.method + ' ' + route;
+    if (name === 'POST register') {
+      // only accounts actually made count towards the hourly limit (a typo in a password shouldn't)
+      if (!signupLimit.can(ip)) return json(res, 429, { error: 'Too many new accounts from your connection. Try again later.' });
       const b = await readBody(req);
-      json(res, 200, await accounts.register(b.username, b.password));
-    } else if (req.method === 'POST' && route === 'login') {
-      const b = await readBody(req);
-      json(res, 200, await accounts.login(b.username, b.password, ip));
-    } else if (req.method === 'POST' && route === 'logout') {
-      accounts.logout(tokenOf(req));
-      json(res, 200, { ok: true });
-    } else if (req.method === 'GET' && route === 'me') {
-      const key = accounts.check(tokenOf(req));
-      if (!key) return json(res, 401, { error: 'Please sign in again.' });
-      json(res, 200, { profile: accounts.profile(key) });
-    } else if (req.method === 'POST' && route === 'timetrial') {
-      const key = accounts.check(tokenOf(req));
-      if (!key) return json(res, 401, { error: 'Please sign in again.' });
-      const b = await readBody(req);
-      const improved = accounts.recordTimeTrial(key, String(b.track || 'pines'), b.bestLap, b.total);
-      json(res, 200, { improved, profile: accounts.profile(key) });
-    } else if (req.method === 'POST' && route === 'reward') {
-      const key = accounts.check(tokenOf(req));
-      if (!key) return json(res, 401, { error: 'Please sign in again.' });
-      const b = await readBody(req);
-      const coins = accounts.rewardOffline(key, b.place, b.field, b.laps);
-      json(res, 200, { coins, profile: accounts.profile(key) });
-    } else if (req.method === 'POST' && route === 'daily-claim') {
-      const key = accounts.check(tokenOf(req));
-      if (!key) return json(res, 401, { error: 'Please sign in again.' });
-      const b = await readBody(req);
-      const coins = accounts.claimDaily(key, String(b.id || ''), b.stats);
-      json(res, 200, { coins, profile: accounts.profile(key) });
-    } else if (req.method === 'POST' && route === 'tutorial-done') {
-      const key = accounts.check(tokenOf(req));
-      if (!key) return json(res, 401, { error: 'Please sign in again.' });
-      const coins = accounts.tutorialDone(key);
-      json(res, 200, { coins, profile: accounts.profile(key) });
-    } else if (req.method === 'POST' && route === 'upgrade') {
-      const key = accounts.check(tokenOf(req));
-      if (!key) return json(res, 401, { error: 'Please sign in again.' });
-      const b = await readBody(req);
-      accounts.buyUpgrade(key, String(b.car || ''), String(b.part || ''));
-      json(res, 200, { profile: accounts.profile(key) });
-    } else if (req.method === 'POST' && route === 'cup-finish') {
-      const key = accounts.check(tokenOf(req));
-      if (!key) return json(res, 401, { error: 'Please sign in again.' });
-      const b = await readBody(req);
-      const coins = accounts.cupFinish(key, String(b.cup || ''), b.place);
-      json(res, 200, { coins, profile: accounts.profile(key) });
-    } else if (req.method === 'POST' && route === 'buy-car') {
-      const key = accounts.check(tokenOf(req));
-      if (!key) return json(res, 401, { error: 'Please sign in again.' });
-      const b = await readBody(req);
-      accounts.buyCar(key, String(b.car || ''));
-      json(res, 200, { profile: accounts.profile(key) });
-    } else if (req.method === 'GET' && route === 'ranked-leaderboard') {
-      json(res, 200, { list: accounts.rankedLeaderboard(20) });
-    } else if (req.method === 'GET' && route === 'leaderboard') {
-      const trackId = new URL(req.url, 'http://x').searchParams.get('track') || 'pines';
-      json(res, 200, { list: accounts.leaderboard(trackId, 10) });
-    } else {
-      json(res, 404, { error: 'Unknown request' });
+      const out = await accounts.register(b.username, b.password, ip);
+      signupLimit.take(ip);
+      return json(res, 200, out);
     }
+    if (name === 'POST login') {
+      if (!loginLimit.take(ip)) return json(res, 429, { error: 'Too many tries. Wait a few minutes.' });
+      const b = await readBody(req);
+      return json(res, 200, await accounts.login(b.username, b.password, ip));
+    }
+    if (name === 'POST logout') { accounts.logout(tokenOf(req)); return json(res, 200, { ok: true }); }
+    if (name === 'GET ranked-leaderboard') return json(res, 200, { list: accounts.rankedLeaderboard(20) });
+    if (name === 'GET leaderboard') {
+      const trackId = new URL(req.url, 'http://x').searchParams.get('track') || 'pines';
+      return json(res, 200, { list: accounts.leaderboard(trackId, 10) });
+    }
+    const handler = AUTHED[name];
+    if (!handler) return json(res, 404, { error: 'Unknown request' });
+    const key = accounts.check(tokenOf(req));
+    if (!key) return json(res, 401, { error: 'Please sign in again.' });
+    const b = req.method === 'POST' ? await readBody(req) : {};
+    return json(res, 200, handler(key, b, req));
   } catch (e) {
-    json(res, 400, { error: e.message || 'Something went wrong' });
+    if (e instanceof UserError) return json(res, 400, { error: e.message });
+    console.error('API error:', route, e);
+    return json(res, 500, { error: 'Something went wrong' });
   }
 }
 
 const server = http.createServer((req, res) => {
-  const url = new URL(req.url, 'http://x');
-  if (url.pathname.startsWith('/api/')) api(req, res, url.pathname.slice(5));
-  else serveStatic(req, res);
+  try {
+    securityHeaders(req, res, IMPORT_MAP_HASH);
+    if (!reqLimit.take(clientIp(req))) { res.writeHead(429); res.end('Too many requests'); return; }
+    const url = new URL(req.url, 'http://x');
+    if (url.pathname.startsWith('/api/')) api(req, res, url.pathname.slice(5));
+    else serveStatic(req, res);
+  } catch (e) {
+    console.error('Request error:', e);
+    if (!res.headersSent) { res.writeHead(400); res.end('Bad request'); }
+  }
 });
+server.requestTimeout = 20000;
+server.headersTimeout = 15000;
+server.maxHeadersCount = 50;
 
-const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 16 * 1024 });
+const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 16 * 1024, perMessageDeflate: false });
 wss.on('connection', (ws, req) => {
-  const client = lobby.connect(ws, req.socket.remoteAddress);
+  const ip = clientIp(req);
+  const open = wsPerIp.get(ip) || 0;
+  if (!originOk(req) || open >= MAX_WS_PER_IP || wss.clients.size > MAX_WS_TOTAL) { ws.close(1008, 'Not allowed'); return; }
+  wsPerIp.set(ip, open + 1);
+  const client = lobby.connect(ws, ip);
+  // 60 messages a second is plenty (the game sends about 20); more is a flood
+  const msgLimit = new Limiter(60, 1, 120);
+  let floods = 0;
   ws.isAlive = true;
+  // connections that don't sign in quickly are closed
+  const authTimer = setTimeout(() => { if (!client.user) ws.close(1008, 'Sign in first'); }, 15000);
   ws.on('pong', () => { ws.isAlive = true; });
-  ws.on('message', (data) => {
+  ws.on('message', (data, isBinary) => {
+    if (isBinary) return;
+    if (!msgLimit.take('m')) { if (++floods > 200) ws.close(1008, 'Too many messages'); return; }
     let msg;
     try { msg = JSON.parse(data.toString()); } catch { return; }
+    if (!msg || typeof msg !== 'object' || Array.isArray(msg)) return;
     try { lobby.handle(client, msg); } catch (e) { console.error('Message error:', e); }
   });
-  ws.on('close', () => lobby.disconnect(client));
+  ws.on('close', () => {
+    clearTimeout(authTimer);
+    const n = (wsPerIp.get(ip) || 1) - 1;
+    if (n > 0) wsPerIp.set(ip, n); else wsPerIp.delete(ip);
+    lobby.disconnect(client);
+  });
   ws.on('error', () => {});
 });
 
@@ -168,6 +201,9 @@ setInterval(() => {
   }
 }, 15000);
 
+// Kick anyone who was banned while playing
+setInterval(() => lobby.kickBanned(), 15000).unref();
+
 server.listen(PORT, () => {
   console.log(`\n  Pine Rush is running!\n`);
   console.log(`  On this computer:   http://localhost:${PORT}`);
@@ -179,8 +215,12 @@ server.listen(PORT, () => {
   console.log('\n  Press Ctrl+C to stop.\n');
 });
 
+// A bug in one request should never take the whole game down
+process.on('uncaughtException', (e) => console.error('Unexpected error (kept running):', e));
+process.on('unhandledRejection', (e) => console.error('Unexpected rejection (kept running):', e));
+
 function shutdown() {
-  accounts.flush();
+  accounts.close();
   process.exit(0);
 }
 process.on('SIGINT', shutdown);
