@@ -15,7 +15,7 @@ import {
 } from '/shared/config.js';
 import { CUPS, CUP_IDS, CUP_LAPS, cupPoints, rankStandings, nextGrid } from '/shared/cups.js';
 import { WEATHER, pickWeather } from '/shared/weather.js';
-import { TIERS, tierOf, PLACEMENT_GAMES, START_RATING } from '/shared/ranked.js';
+import { TIERS, tierOf, PLACEMENT_GAMES, START_RATING, CHAMPION } from '/shared/ranked.js';
 import { TRACK_LIST, TRACK_DEFS, getTrack } from '/shared/track.js';
 import { dailyChallenges, todayKey } from '/shared/challenges.js';
 
@@ -106,7 +106,7 @@ function setProfile(p) {
   S.car = CARS[p.car] ? p.car : STARTER_CAR; S.color = p.color; S.style = cleanStyle(p.style);
   $('me-name').textContent = p.username;
   $('me-avatar').style.background = p.color;
-  $('me-sub').textContent = `${p.stats.races} races · ${p.stats.wins} wins · ${p.stats.podiums} podiums${(p.rankedGames || 0) >= PLACEMENT_GAMES ? ` · ${tierOf(p.rating).name} ${p.rating}` : ''}`;
+  $('me-sub').textContent = `${p.stats.races} races · ${p.stats.wins} wins · ${p.stats.podiums} podiums${p.champion ? ` · Champion #${p.rankedRank}` : (p.rankedGames || 0) >= PLACEMENT_GAMES ? ` · ${tierOf(p.rating).name} ${p.rating}` : ''}`;
   if (S.screen === 'lobby') renderRankedCard();
   $('me-coins').textContent = (p.coins ?? 0).toLocaleString();
   renderDaily();
@@ -1266,8 +1266,9 @@ $('cup-quit').addEventListener('click', async () => {
 // ------------------------------------------------------------------
 // ranked: your tier, the ranked leaderboard and matchmaking
 // ------------------------------------------------------------------
-function tierBadge(rating, games, big = false) {
+function tierBadge(rating, games, big = false, champion = false) {
   if ((games || 0) < PLACEMENT_GAMES) return `<span class="rk-pill placement">${big ? `Placement ${games || 0}/${PLACEMENT_GAMES}` : 'Unranked'}</span>`;
+  if (champion) return `<span class="rk-pill champ">${CHAMPION.name}</span>`;
   const t = tierOf(rating);
   return `<span class="rk-pill" style="--tc:${t.color}">${t.name}</span>`;
 }
@@ -1277,13 +1278,20 @@ function renderRankedCard() {
   if (!p) return;
   const games = p.rankedGames || 0;
   const placed = games >= PLACEMENT_GAMES;
-  const t = tierOf(p.rating ?? START_RATING);
+  const rating = p.rating ?? START_RATING;
+  const t = p.champion ? CHAMPION : tierOf(rating);
   const next = TIERS[TIERS.indexOf(t) + 1];
+  const card = document.querySelector('.ranked-card');
+  card.classList.toggle('champ', !!p.champion);
   $('rk-badge').style.setProperty('--tc', placed ? t.color : 'rgba(255,255,255,0.25)');
-  $('rk-tier').innerHTML = placed ? `${t.name} <small>${p.rating}</small>` : 'Unranked';
-  $('rk-sub').textContent = !placed
-    ? `Race ${PLACEMENT_GAMES - games} more ranked race${PLACEMENT_GAMES - games > 1 ? 's' : ''} to get your tier.`
-    : `${games} ranked races · ${p.rankedWins || 0} wins${next ? ` · ${next.min - p.rating} points to ${next.name}` : ' · top tier'}`;
+  $('rk-tier').innerHTML = !placed ? 'Unranked'
+    : p.champion ? `Champion <small>#${p.rankedRank} · ${rating}</small>` : `${t.name} <small>${rating}</small>`;
+  let sub;
+  if (!placed) sub = `Race ${PLACEMENT_GAMES - games} more ranked race${PLACEMENT_GAMES - games > 1 ? 's' : ''} to get your tier.`;
+  else if (p.champion) sub = `One of the top ${CHAMPION.slots} players. Stay in the top ${CHAMPION.slots} to keep it.`;
+  else if (rating >= CHAMPION.min) sub = `Diamond #${p.rankedRank}. Reach the top ${CHAMPION.slots} to become a Champion.`;
+  else sub = `${games} ranked races · ${p.rankedWins || 0} wins${next ? ` · ${next.min - rating} points to ${next.name}` : ''}`;
+  $('rk-sub').textContent = sub;
 }
 
 async function loadRankedBoard() {
@@ -1291,14 +1299,14 @@ async function loadRankedBoard() {
   try {
     const { list } = await api.call('GET', 'ranked-leaderboard');
     const me = S.profile?.username;
-    body.innerHTML = list.length ? list.map((r, i) => `
-      <tr class="${r.username === me ? 'me' : ''} p${i + 1}">
-        <td class="place">${i + 1}</td>
+    body.innerHTML = list.length ? list.map((r) => `
+      <tr class="${r.username === me ? 'me' : ''} p${r.rank} ${r.champion ? 'champ-row' : ''}">
+        <td class="place">${r.rank}</td>
         <td><span class="sw" style="background:${r.color}"></span>${escapeHtml(r.username)}</td>
-        <td>${tierBadge(r.rating, r.games)}</td>
+        <td>${tierBadge(r.rating, r.games, false, r.champion)}</td>
         <td>${r.rating}</td>
         <td>${r.games}</td>
-      </tr>`).join('') : '<tr><td colspan="5" class="muted">No ranked races yet. Be the first!</td></tr>';
+      </tr>`).join('') : `<tr><td colspan="5" class="muted">Nobody has finished their ${PLACEMENT_GAMES} placement races yet. Be the first!</td></tr>`;
   } catch (e) {
     body.innerHTML = `<tr><td colspan="5" class="err">${escapeHtml(e.message)}</td></tr>`;
   }
@@ -1316,9 +1324,13 @@ net.on('rated', (m) => {
   const up = m.delta >= 0;
   const games = m.profile?.rankedGames || 0;
   const tierNow = tierOf(m.after), tierBefore = tierOf(m.before);
-  const promo = games >= PLACEMENT_GAMES && tierNow !== tierBefore
-    ? (m.after > m.before ? ` · promoted to ${tierNow.name}!` : ` · down to ${tierNow.name}`) : '';
-  el.innerHTML = `<span class="rk-delta ${up ? 'up' : 'down'}">${up ? '+' : ''}${m.delta}</span> Rating ${m.before} → <b>${m.after}</b> ${tierBadge(m.after, games)}${promo}`;
+  let promo = '';
+  if (games >= PLACEMENT_GAMES) {
+    if (m.champion && !m.championBefore) promo = ` · you're a Champion! (#${m.rank})`;
+    else if (!m.champion && m.championBefore) promo = ' · out of the top 10, back to Diamond';
+    else if (tierNow !== tierBefore) promo = m.after > m.before ? ` · promoted to ${tierNow.name}!` : ` · down to ${tierNow.name}`;
+  }
+  el.innerHTML = `<span class="rk-delta ${up ? 'up' : 'down'}">${up ? '+' : ''}${m.delta}</span> Rating ${m.before} → <b>${m.after}</b> ${tierBadge(m.after, games, false, m.champion)}${promo}`;
   el.classList.remove('hidden');
   if (promo && up) sound.play('pickup');
 });

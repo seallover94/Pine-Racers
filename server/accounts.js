@@ -7,7 +7,7 @@ import { CARS, PAINT_COLORS, UPGRADES, UPGRADE_MAX, LAP_OPTIONS, COUNTDOWN_MS, r
 import { TRACK_DEFS, getTrack } from '../shared/track.js';
 import { dailyChallenges, todayKey } from '../shared/challenges.js';
 import { CUPS, CUP_LAPS } from '../shared/cups.js';
-import { START_RATING, rateRace } from '../shared/ranked.js';
+import { START_RATING, PLACEMENT_GAMES, rateRace, isChampion } from '../shared/ranked.js';
 import { nameProblem } from '../shared/moderation.js';
 import { Store } from './db.js';
 import { fail, passwordProblem, withHashSlot } from './security.js';
@@ -173,6 +173,7 @@ export class Accounts {
   ban(key, reason, days = null) {
     const until = days ? Date.now() + days * 864e5 : null;
     this.store.ban(key, reason, until);
+    this.rankCache = null; // banned players leave the leaderboard
     for (const [h, s] of Object.entries(this.sessions)) if (s.user === key) delete this.sessions[h];
     this.store.deleteUserSessions(key);
     this.store.audit('ban', key, { reason, days });
@@ -183,7 +184,7 @@ export class Accounts {
   profile(key) {
     const u = this.users[key];
     if (!u) return null;
-    return { username: u.username, car: u.car, color: u.color, style: cleanStyle(u.style), stats: u.stats, tt: u.tt, coins: u.coins, owned: u.owned, cups: u.cups || {}, rating: u.rating, rankedGames: u.rankedGames, rankedWins: u.rankedWins, upgrades: u.upgrades, daily: u.daily || null, tutorialDone: !!u.tutorialDone };
+    return { username: u.username, car: u.car, color: u.color, style: cleanStyle(u.style), stats: u.stats, tt: u.tt, coins: u.coins, owned: u.owned, cups: u.cups || {}, rating: u.rating, rankedGames: u.rankedGames, rankedWins: u.rankedWins, rankedRank: this.rankOf(key), champion: this.isChampion(key), upgrades: u.upgrades, daily: u.daily || null, tutorialDone: !!u.tutorialDone };
   }
 
   setRide(key, car, color, style) {
@@ -352,6 +353,7 @@ export class Accounts {
   applyRanked(list) {
     const entries = list.filter((e) => this.users[e.key]).map((e) => ({ key: e.key, place: e.place, rating: this.users[e.key].rating, games: this.users[e.key].rankedGames }));
     const deltas = rateRace(entries);
+    const champBefore = Object.fromEntries(entries.map((e) => [e.key, this.isChampion(e.key)]));
     const out = {};
     for (const e of entries) {
       const u = this.users[e.key];
@@ -361,17 +363,42 @@ export class Accounts {
       u.rankedGames++;
       if (e.place === 1) u.rankedWins++;
     }
+    this.rankCache = null; // positions changed
+    for (const e of entries) {
+      out[e.key].rank = this.rankOf(e.key);
+      out[e.key].championBefore = champBefore[e.key];
+      out[e.key].champion = this.isChampion(e.key);
+    }
     this.save();
     return out;
   }
 
+  // Everyone who has finished their placement races, best rating first (ties:
+  // more ranked races first). Kept for a few seconds between changes.
+  rankedOrder() {
+    if (this.rankCache && Date.now() - this.rankCache.at < 10000) return this.rankCache.list;
+    const list = Object.entries(this.users)
+      .filter(([k, u]) => u.rankedGames >= PLACEMENT_GAMES && !this.store.getBan(k))
+      .sort((a, b) => b[1].rating - a[1].rating || b[1].rankedGames - a[1].rankedGames || a[0].localeCompare(b[0]))
+      .map(([k]) => k);
+    this.rankCache = { at: Date.now(), list };
+    return list;
+  }
+
+  // your place on the ranked leaderboard (1 = best), 0 if not placed yet
+  rankOf(key) { return this.rankedOrder().indexOf(key) + 1; }
+
+  isChampion(key) {
+    const u = this.users[key];
+    return !!u && isChampion(u.rating, u.rankedGames, this.rankOf(key));
+  }
+
+  // The top players (who have finished placements), with Champions marked
   rankedLeaderboard(n = 20) {
-    return Object.entries(this.users)
-      .filter(([k, u]) => u.rankedGames > 0 && !this.store.getBan(k))
-      .map(([, u]) => u)
-      .sort((a, b) => b.rating - a.rating)
-      .slice(0, n)
-      .map((u) => ({ username: u.username, rating: u.rating, games: u.rankedGames, wins: u.rankedWins, color: u.color }));
+    return this.rankedOrder().slice(0, n).map((k, i) => {
+      const u = this.users[k];
+      return { rank: i + 1, username: u.username, rating: u.rating, games: u.rankedGames, wins: u.rankedWins, color: u.color, champion: isChampion(u.rating, u.rankedGames, i + 1) };
+    });
   }
 
   owns(key, car) {

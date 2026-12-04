@@ -20,6 +20,21 @@ export function tierOf(rating) {
   return t;
 }
 
+// Champion: above Diamond. Only the top 10 rated players who are at least
+// Diamond hold it, so it's always a race to stay in. Lose your place in the
+// top 10 (or drop below Diamond) and you go back to Diamond.
+export const CHAMPION = { id: 'champion', name: 'Champion', min: 1550, color: '#ffd24a', slots: 10 };
+
+// rank: your position on the ranked leaderboard (1 = best), or 0 if not on it
+export function isChampion(rating, games, rank) {
+  return (games || 0) >= PLACEMENT_GAMES && rank >= 1 && rank <= CHAMPION.slots && rating >= CHAMPION.min;
+}
+
+// The tier to show for a player: Champion, or their rating tier
+export function tierFor(rating, games, rank) {
+  return isChampion(rating, games, rank) ? CHAMPION : tierOf(rating);
+}
+
 // Fixed rules so every ranked race is fair: no garage upgrades, arcade
 // handling, items on, 3 laps, a random track and random weather.
 export const RANKED_RULES = { mode: 'items', laps: 3, bots: true, diff: 'medium', weather: 'random' };

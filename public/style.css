@@ -305,6 +305,13 @@ input[type=range]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 4px va
 .rk-delta.up { color: #6fe08c; }
 .rk-delta.down { color: #ff7a6a; }
 .pill.ranked { color: #9fb8ff; border-color: #9fb8ff; }
+/* Champion: the top 10 */
+.rk-pill.champ { color: #2a1600; background: linear-gradient(90deg, #ffe27a, #ffb53b 55%, #ff7a30); box-shadow: 0 0 10px rgba(255, 190, 60, 0.55); }
+.ranked-card.champ { border-color: rgba(255, 210, 74, 0.7); background: linear-gradient(90deg, rgba(255, 196, 64, 0.16), rgba(255, 122, 48, 0.04)); box-shadow: 0 0 24px rgba(255, 196, 64, 0.18); }
+.ranked-card.champ .rk-badge { background: linear-gradient(160deg, #fff1a8, #ffc34a 45%, #ff7a30); clip-path: polygon(0 30%, 22% 52%, 50% 8%, 78% 52%, 100% 30%, 88% 100%, 12% 100%); animation: champ-glow 2.4s ease-in-out infinite; }
+@keyframes champ-glow { 50% { filter: drop-shadow(0 0 8px rgba(255, 200, 70, 0.9)); } }
+.table tr.champ-row td { background: rgba(255, 196, 64, 0.06); }
+.table tr.champ-row .place { color: #ffd24a; }
 /* cups */
 .cup-card .cup-route { color: var(--text); font-size: 13px; }
 .cup-card .cup-prize { display: flex; align-items: center; gap: 6px; color: var(--gold); font-size: 13px; font-weight: 600; }
