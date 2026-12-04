@@ -1,0 +1,17 @@
+{
+  "name": "pine-rush",
+  "version": "1.0.0",
+  "description": "Pine Rush - a low-poly multiplayer kart racer in the forest",
+  "type": "module",
+  "main": "server/server.js",
+  "scripts": {
+    "start": "node server/server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "three": "0.170.0",
+    "ws": "8.18.0"
+  }
+}

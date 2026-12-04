@@ -1,0 +1,7 @@
+Pine Rush uses these free CC0 (public domain) assets. Credit is not required, but thank you to:
+
+Music (opengameart.org, MintoDog): "Pure Raceway", "Sky Blue Street", "Racing Game Menu", "Racing Game Finish & Jingle"
+Engine loop (opengameart.org, domasx2): "racing car engine sound loops"
+Sound effects (kenney.nl): Impact Sounds, Interface Sounds
+Car models (kenney.nl): Car Kit
+Car models (opengameart.org, Quaternius): LowPoly Cars

@@ -1,0 +1,15 @@
+# installed packages (npm install brings them back)
+node_modules/
+
+# player accounts, password hashes and sign-in sessions: never upload these
+data/
+
+# logs and editor clutter
+*.log
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# promo videos (large files, kept out of the repository)
+promo/

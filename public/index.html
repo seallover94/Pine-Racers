@@ -1,0 +1,396 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pine Rush</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:ital,wght@0,500;0,600;0,700;1,600;1,700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/style.css">
+  <script type="importmap">
+    { "imports": { "three": "/vendor/three/three.module.js", "three/addons/": "/vendor/three-addons/" } }
+  </script>
+</head>
+<body>
+  <canvas id="scene"></canvas>
+  <div id="shade"></div>
+
+  <!-- Loading -->
+  <section id="loading" class="screen show">
+    <div class="load-box">
+      <div class="wordmark big"><span class="mark"></span>PINE<b>RUSH</b></div>
+      <div class="load-bar"><i></i></div>
+      <p id="load-text">Loading</p>
+    </div>
+  </section>
+
+  <!-- Desktop only -->
+  <section id="nodesk" class="screen">
+    <div class="panel card center-card">
+      <div class="wordmark"><span class="mark"></span>PINE<b>RUSH</b></div>
+      <h2>Made for computers</h2>
+      <p class="muted">Pine Rush is played with a keyboard or a controller. Open this page on a computer to drive.</p>
+    </div>
+  </section>
+
+  <!-- Sign in -->
+  <section id="auth" class="screen">
+    <div class="side">
+      <div class="wordmark"><span class="mark"></span>PINE<b>RUSH</b></div>
+      <p class="tag-line">Mountain roads. Eight cars. One line through the pines.</p>
+      <div class="panel card">
+        <div class="tabs">
+          <button class="tab on" data-tab="login">Sign in</button>
+          <button class="tab" data-tab="register">Create account</button>
+        </div>
+        <form id="auth-form" autocomplete="on">
+          <label class="field">Username<input id="auth-user" name="username" maxlength="16" autocomplete="username" required></label>
+          <label class="field">Password<input id="auth-pass" name="password" type="password" maxlength="100" autocomplete="current-password" required></label>
+          <label class="field hidden" id="auth-pass2-wrap">Repeat password<input id="auth-pass2" type="password" maxlength="100" autocomplete="new-password"></label>
+          <p id="auth-hint" class="hint hidden">3–16 letters, numbers or _. Password at least 6 characters.</p>
+          <p id="auth-err" class="err"></p>
+          <button class="btn primary wide" id="auth-go" type="submit">Sign in</button>
+        </form>
+      </div>
+    </div>
+  </section>
+
+  <!-- Main menu -->
+  <section id="menu" class="screen">
+    <div class="menu-col">
+      <div class="wordmark"><span class="mark"></span>PINE<b>RUSH</b></div>
+      <nav class="main-nav">
+        <button class="nav-item" data-go="lobby"><span class="n">01</span><span class="t">Play</span><span class="s">Online races with friends</span></button>
+        <button class="nav-item" data-go="setup" data-setup="race"><span class="n">02</span><span class="t">Race</span><span class="s">Grand Prix · Cups · Time Trial</span></button>
+        <button class="nav-item" data-go="setup" data-setup="free"><span class="n">03</span><span class="t">Free Drive</span><span class="s">No clock, no rivals, just the road</span></button>
+        <button class="nav-item" data-go="garage"><span class="n">04</span><span class="t">Garage</span><span class="s">Cars, paint and upgrades</span></button>
+        <button class="nav-item" data-go="settings"><span class="n">05</span><span class="t">Settings</span><span class="s">Graphics, audio, controls, camera</span></button>
+        <button class="nav-item quiet" id="exit-btn"><span class="n">06</span><span class="t">Exit</span><span class="s">Park the car</span></button>
+      </nav>
+    </div>
+    <div class="profile panel">
+      <div class="who"><span class="avatar" id="me-avatar"></span><div><b id="me-name"></b><small id="me-sub"></small></div></div>
+      <div class="coins"><span class="coin-ico"></span><b id="me-coins">0</b></div>
+      <button class="btn ghost small" id="signout">Sign out</button>
+    </div>
+    <div class="panel daily-card" id="daily-card">
+      <div class="daily-head"><b>Daily challenges</b><small id="daily-reset"></small></div>
+      <ul id="daily-list" class="daily-list"></ul>
+    </div>
+    <div class="panel learn-card" id="learn-card">
+      <b>Learn to drive</b>
+      <p id="learn-text">New here? A two-minute guided drive: steering, drifting and mini-turbos.</p>
+      <button class="btn primary small" id="tutorial-go">Start tutorial</button>
+    </div>
+    <div class="corner-hint" id="pad-hint">Keyboard or controller</div>
+  </section>
+
+  <!-- Race / time trial / free drive setup -->
+  <section id="setup" class="screen">
+    <div class="panel sheet">
+      <header class="sheet-head">
+        <button class="btn ghost small" data-back data-go="menu">← Back</button>
+        <h2 id="setup-title">Race</h2>
+        <div class="tabs" id="setup-tabs">
+          <button class="tab on" data-v="race">Grand Prix</button>
+          <button class="tab" data-v="cup">Cups</button>
+          <button class="tab" data-v="tt">Time Trial</button>
+        </div>
+      </header>
+      <div class="sheet-body">
+        <div class="label-row" id="setup-track-label">Track</div>
+        <div class="track-cards" id="setup-tracks"></div>
+        <div id="setup-cup" class="hidden">
+          <p class="muted">Three races in a row against the same seven drivers. Every finish scores points (15, 12, 10, 8, 6, 4, 2, 1) and the leader starts the next race at the back of the grid. Finish the cup in the top three to win a trophy and a coin prize.</p>
+          <div class="track-cards" id="cup-cards"></div>
+        </div>
+        <div class="opts" id="setup-race-opts">
+          <div class="opt"><span>Mode</span><div class="seg" id="su-mode"><button data-v="items">Items</button><button data-v="pure">Pure racing</button></div></div>
+          <div class="opt"><span>Laps</span><div class="seg" id="su-laps"><button data-v="1">1</button><button data-v="3">3</button><button data-v="5">5</button></div></div>
+          <div class="opt"><span>Opponents</span><div class="range-wrap"><input type="range" id="su-bots" min="0" max="7" step="1"><output id="su-bots-v">7</output></div></div>
+          <div class="opt"><span>AI level</span><div class="seg" id="su-diff"><button data-v="easy">Easy</button><button data-v="medium">Medium</button><button data-v="hard">Hard</button></div></div>
+        </div>
+        <div class="opts" id="setup-weather-opts">
+          <div class="opt"><span>Weather</span><div class="seg wrap" id="su-weather"><button data-v="clear">Clear</button><button data-v="rain">Rain</button><button data-v="snow">Snow</button><button data-v="fog">Fog</button><button data-v="night">Night</button><button data-v="random">Random</button></div></div>
+          <p class="muted small-print" id="su-weather-note"></p>
+        </div>
+        <div id="setup-tt" class="hidden">
+          <p class="muted">Three laps, just you and the clock, racing a ghost of your best lap. Garage upgrades are switched off here so the leaderboard is fair.</p>
+          <div class="stat-row" id="tt-best"></div>
+          <div class="label-row">Leaderboard</div>
+          <table class="table compact"><thead><tr><th>#</th><th>Driver</th><th>Best lap</th><th>3 laps</th></tr></thead><tbody id="lb-body"></tbody></table>
+        </div>
+        <div id="setup-free" class="hidden">
+          <p class="muted">Drive as long as you like. Laps are still timed, so you can practise your lines and drifts.</p>
+        </div>
+      </div>
+      <footer class="sheet-foot">
+        <div class="car-chip" id="setup-car"></div>
+        <button class="btn primary big" id="setup-go">Start race</button>
+      </footer>
+    </div>
+  </section>
+
+  <!-- Lobby: room list -->
+  <section id="lobby" class="screen">
+    <div class="panel sheet">
+      <header class="sheet-head">
+        <button class="btn ghost small" data-back data-go="menu">← Back</button>
+        <h2>Play online</h2>
+        <button class="btn ghost small" id="refresh-rooms">Refresh</button>
+      </header>
+      <div class="sheet-body">
+        <div class="ranked-card">
+          <i class="rk-badge" id="rk-badge"></i>
+          <div class="rk-info"><b id="rk-tier">Unranked</b><span id="rk-sub" class="muted"></span></div>
+          <button class="btn primary" id="ranked-go">Find ranked race</button>
+        </div>
+        <p class="muted small-print">Ranked: random track and weather, items on, 3 laps, no garage upgrades. Beat other players to climb from Bronze to Diamond. AI drivers fill the grid but never count.</p>
+        <div class="two">
+          <div class="box">
+            <h3>Open a room</h3>
+            <input id="new-room-name" maxlength="28" placeholder="Room name (optional)">
+            <label class="check"><input type="checkbox" id="new-room-private"><span>Private: only people with the code can join</span></label>
+            <button class="btn primary" id="create-room">Create room</button>
+          </div>
+          <div class="box">
+            <h3>Join with a code</h3>
+            <input id="join-code" maxlength="5" placeholder="TR4KX" class="code-input">
+            <button class="btn" id="join-code-btn">Join</button>
+          </div>
+        </div>
+        <div class="label-row">Public rooms</div>
+        <ul id="room-list" class="room-list"></ul>
+        <p class="err" id="lobby-err"></p>
+        <div class="label-row">Ranked leaderboard</div>
+        <table class="table compact"><thead><tr><th>#</th><th>Driver</th><th>Tier</th><th>Rating</th><th>Races</th></tr></thead><tbody id="rk-board"></tbody></table>
+      </div>
+    </div>
+  </section>
+
+  <!-- Room -->
+  <section id="room" class="screen">
+    <div class="room-layout">
+      <div class="panel sheet">
+        <header class="sheet-head">
+          <button class="btn ghost small" data-back id="leave-room">← Leave</button>
+          <h2 id="room-name"></h2>
+          <div class="code-row">Code <b id="room-code"></b><button class="btn ghost tiny" id="copy-code">Copy</button><span id="room-private-tag" class="pill hidden">Private</span></div>
+        </header>
+        <div class="sheet-body">
+          <ul id="room-players" class="players"></ul>
+          <div class="label-row">Race rules <small id="settings-note"></small></div>
+          <p class="muted hidden" id="ranked-rules">Ranked rules: a random track and random weather, items on, 3 laps, no garage upgrades. The race starts by itself 5 seconds after everyone is ready (at least 2 players).</p>
+          <div class="opts" id="room-settings">
+            <div class="opt"><span>Track</span><div class="seg" id="set-track"></div></div>
+            <div class="opt"><span>Mode</span><div class="seg" id="set-mode"><button data-v="items">Items</button><button data-v="pure">Pure racing</button></div></div>
+            <div class="opt"><span>Laps</span><div class="seg" id="set-laps"><button data-v="1">1</button><button data-v="3">3</button><button data-v="5">5</button></div></div>
+            <div class="opt"><span>Bots</span><div class="seg" id="set-bots"><button data-v="true">Fill empty seats</button><button data-v="false">No bots</button></div></div>
+            <div class="opt"><span>Weather</span><div class="seg wrap" id="set-weather"><button data-v="clear">Clear</button><button data-v="rain">Rain</button><button data-v="snow">Snow</button><button data-v="fog">Fog</button><button data-v="night">Night</button><button data-v="random">Random</button></div></div>
+            <div class="opt" id="set-diff-row"><span>AI level</span><div class="seg" id="set-diff"><button data-v="easy">Easy</button><button data-v="medium">Medium</button><button data-v="hard">Hard</button></div></div>
+          </div>
+          <p class="err" id="room-err"></p>
+        </div>
+        <footer class="sheet-foot">
+          <button class="btn" id="room-garage">Change car</button>
+          <button class="btn primary big" id="ready-btn">Ready</button>
+        </footer>
+      </div>
+      <div class="panel chat">
+        <h3>Chat</h3>
+        <div id="chat-log" class="chat-log"></div>
+        <form id="chat-form" class="chat-form"><input id="chat-input" maxlength="160" placeholder="Say something…" autocomplete="off"><button class="btn small">Send</button></form>
+      </div>
+    </div>
+  </section>
+
+  <!-- Garage -->
+  <section id="garage" class="screen garage-screen">
+    <div class="garage-left panel">
+      <header class="g-head"><button class="btn ghost small" data-back id="garage-back">← Back</button><h2>Garage</h2></header>
+      <div id="car-list" class="car-list"></div>
+      <p class="muted small-print">Drag the car to turn it. Scroll to zoom.</p>
+    </div>
+    <div class="garage-right panel">
+      <div class="g-title"><h2 id="g-name"></h2><p id="g-desc" class="muted"></p><div class="trait" id="g-trait"></div></div>
+      <div class="g-section">
+        <div class="label-row">Specs</div>
+        <div class="specs" id="g-specs"></div>
+      </div>
+      <div class="g-section">
+        <div class="label-row">Paint</div>
+        <div id="swatches" class="swatches"></div>
+        <label class="custom-color"><span>Custom</span><input type="color" id="custom-color"></label>
+      </div>
+      <div class="g-section">
+        <div class="label-row">Accent colour</div>
+        <div id="accent-swatches" class="swatches"></div>
+        <div class="label-row">Wheels <small id="g-wheels-note"></small></div>
+        <div class="seg" id="g-wheels"></div>
+        <div class="label-row">Race number</div>
+        <div class="num-row"><button class="btn small" id="num-down" aria-label="Lower number">−</button><input id="g-number" type="number" min="0" max="99" aria-label="Race number"><button class="btn small" id="num-up" aria-label="Higher number">+</button><small class="muted">0 = no number</small></div>
+      </div>
+      <div class="g-section">
+        <div class="label-row">Upgrades <span class="coins small"><span class="coin-ico"></span><b id="g-coins">0</b></span></div>
+        <div id="g-upgrades" class="upgrades"></div>
+        <p class="muted small-print hidden" id="g-upg-note">Buy this car to upgrade it. You can try paint and wheels on it now.</p>
+        <p class="err" id="g-err"></p>
+      </div>
+      <button class="btn primary big wide" id="garage-save">Drive this car</button>
+    </div>
+  </section>
+
+  <!-- Settings -->
+  <section id="settings" class="screen">
+    <div class="panel sheet settings-sheet">
+      <header class="sheet-head">
+        <button class="btn ghost small" data-back id="settings-back">← Back</button>
+        <h2>Settings</h2>
+        <button class="btn ghost small" id="settings-reset">Reset this page</button>
+      </header>
+      <div class="settings-body">
+        <nav class="set-tabs" id="set-tabs">
+          <button data-tab="graphics" class="on">Graphics</button>
+          <button data-tab="audio">Audio</button>
+          <button data-tab="controls">Controls</button>
+          <button data-tab="camera">Camera</button>
+          <button data-tab="gameplay">Gameplay</button>
+        </nav>
+        <div class="set-pane" id="set-pane"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Results -->
+  <section id="results" class="screen">
+    <div class="results-col panel">
+      <div class="res-head"><h2 id="res-title">Results</h2><p id="res-sub" class="muted"></p></div>
+      <table class="table"><thead><tr><th>#</th><th>Driver</th><th>Time</th><th>Best lap</th></tr></thead><tbody id="res-body"></tbody></table>
+      <p id="res-note" class="muted"></p>
+      <div id="res-reward" class="reward hidden"></div>
+      <div id="res-rating" class="reward rating hidden"></div>
+      <div class="row-btns">
+        <button class="btn big" id="res-retry">Race again</button>
+        <button class="btn primary big" id="res-continue">Continue</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Cup standings between races, and the trophy at the end -->
+  <section id="cup" class="screen">
+    <div class="results-col panel">
+      <div class="res-head"><h2 id="cup-title">Cup</h2><p id="cup-sub" class="muted"></p></div>
+      <div id="cup-trophy" class="cup-trophy hidden"></div>
+      <table class="table"><thead><tr><th>#</th><th>Driver</th><th>Race</th><th>Points</th></tr></thead><tbody id="cup-body"></tbody></table>
+      <div id="cup-reward" class="reward hidden"></div>
+      <div class="row-btns">
+        <button class="btn big" id="cup-quit">Quit cup</button>
+        <button class="btn primary big" id="cup-next">Next race</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Exit -->
+  <section id="exit" class="screen">
+    <div class="panel card center-card">
+      <div class="wordmark"><span class="mark"></span>PINE<b>RUSH</b></div>
+      <h2>Engine off</h2>
+      <p class="muted">The game is stopped. You can close this tab now.</p>
+      <button class="btn primary" id="exit-back">Start the engine again</button>
+    </div>
+  </section>
+
+  <!-- Race HUD -->
+  <div id="hud" class="hidden">
+    <div id="speedlines"></div>
+    <div class="hud-tl">
+      <div id="hud-pos" class="pos"></div>
+      <ol id="hud-standings" class="standings"></ol>
+    </div>
+    <div class="hud-tc">
+      <div id="hud-item" class="item-slot"><div id="hud-item-icon"></div><div id="hud-item-name"></div><kbd id="hud-item-key">Space</kbd></div>
+      <div id="hud-tutorial" class="tutorial hidden"><div class="tut-step" id="tut-step"></div><div class="tut-text" id="tut-text"></div></div>
+      <div id="hud-split" class="split"></div>
+      <div id="hud-feed" class="feed"></div>
+    </div>
+    <div class="hud-tr">
+      <button id="hud-pause" class="icon-btn" title="Pause (Esc)" aria-label="Pause"><i></i><i></i></button>
+      <div class="timing">
+        <div id="hud-lap" class="lap"></div>
+        <div id="hud-time" class="time"></div>
+        <div class="sub-times"><span id="hud-laptime"></span><span id="hud-best"></span></div>
+      </div>
+    </div>
+    <div id="hud-fps" class="fps hidden"></div>
+    <div class="hud-bl"><canvas id="minimap" width="240" height="240"></canvas></div>
+    <div class="hud-br">
+      <div class="cluster">
+        <svg viewBox="0 0 260 260" class="tacho" aria-hidden="true">
+          <g id="tacho-ticks"></g>
+          <path id="tacho-bg" fill="none" stroke="rgba(255,255,255,0.09)" stroke-width="14" stroke-linecap="butt"/>
+          <path id="tacho-red" fill="none" stroke="rgba(255,70,50,0.35)" stroke-width="14"/>
+          <path id="tacho-fill" fill="none" stroke="#ffffff" stroke-width="14" stroke-linecap="butt"/>
+        </svg>
+        <div class="readout">
+          <div class="gear" id="hud-gear">N</div>
+          <div class="speed"><b id="hud-speed">0</b><span id="hud-unit">km/h</span></div>
+          <div class="rpm-num" id="hud-rpm">0 rpm</div>
+        </div>
+        <div id="hud-drift" class="drift-meter"><div class="dm-bar"><i class="s1"></i><i class="s2"></i><i class="s3"></i><span></span></div><div class="dm-label" id="drift-label"></div></div>
+      </div>
+    </div>
+    <div id="hud-center" class="center-msg"></div>
+    <div id="hud-turbo" class="turbo-note"></div>
+    <div id="hud-flash" class="flash"></div>
+    <div id="hud-wrong" class="wrong">Wrong way</div>
+    <div id="hud-keys" class="keys-hint"></div>
+    <div id="hud-finish" class="finish hidden">
+      <div class="fin-label">Finished</div>
+      <div id="fin-place" class="fin-place"></div>
+      <div class="fin-rows">
+        <div>Time <b id="fin-time"></b></div>
+        <div>Best lap <b id="fin-best"></b></div>
+      </div>
+      <div id="fin-wait" class="muted"></div>
+    </div>
+  </div>
+
+  <!-- Pause -->
+  <div id="pause" class="overlay hidden">
+    <div class="panel pause-card">
+      <h2>Paused</h2>
+      <p id="pause-note" class="muted"></p>
+      <button class="btn primary big wide" id="pause-resume">Resume</button>
+      <button class="btn big wide" id="pause-restart">Restart race</button>
+      <button class="btn big wide" id="pause-settings">Settings</button>
+      <button class="btn big wide" id="pause-car">Change vehicle</button>
+      <button class="btn big wide" id="pause-photo">Photo mode</button>
+      <button class="btn big wide" id="pause-quit">Main menu</button>
+    </div>
+  </div>
+
+  <!-- Photo mode -->
+  <div id="photo" class="photo-bar hidden">
+    <span class="muted">Drag to turn the camera · scroll to zoom · Esc to go back</span>
+    <label class="slider-inline">Zoom <input type="range" id="photo-fov" min="20" max="90" step="1"></label>
+    <button class="btn small" id="photo-save">Save picture</button>
+    <button class="btn small primary" id="photo-done" data-back>Done</button>
+  </div>
+
+  <!-- Confirm dialog -->
+  <div id="confirm" class="overlay hidden">
+    <div class="panel pause-card">
+      <h2 id="confirm-title"></h2>
+      <p id="confirm-text" class="muted"></p>
+      <button class="btn primary big wide" id="confirm-yes">Yes</button>
+      <button class="btn big wide" id="confirm-no" data-back>Cancel</button>
+    </div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <script type="module" src="/js/main.js"></script>
+</body>
+</html>
