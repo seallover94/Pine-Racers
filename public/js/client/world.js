@@ -142,7 +142,7 @@ export function buildWorld(track, opts = {}) {
       verts.push(x + nx * hw, y, z + nz * hw, x - nx * hw, y, z - nz * hw);
       uvs.push(0, along / 8, 1, along / 8);
       along += track.spacing;
-      if (i < n) { const a = i * 2; idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); }
+      if (i < n) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
       // Verges drape on the terrain beside the road (not on bridges/tunnels).
       const tag = track.tag[k];
       for (const side of [1, -1]) {
@@ -543,7 +543,7 @@ export function buildWorld(track, opts = {}) {
   // ---------------------------------------------------------------- swaying grass / falling snow
   if (track.theme === 'forest') {
     const count = quality === 'low' ? 2500 : quality === 'high' ? 9000 : 5000;
-    const blade = new THREE.ConeGeometry(0.12, 0.9, 3).translate(0, 0.45, 0);
+    const blade = new THREE.ConeGeometry(0.1, 0.65, 3).translate(0, 0.32, 0);
     const tuft = mergeGeos([blade, blade.clone().rotateZ(0.35).translate(0.12, 0, 0), blade.clone().rotateZ(-0.35).translate(-0.12, 0, 0.05)]);
     const gm = new THREE.MeshLambertMaterial({ color: 0x6fbd4c });
     const uTime = { value: 0 };
@@ -573,7 +573,7 @@ export function buildWorld(track, opts = {}) {
       dummy.scale.setScalar(0.7 + R() * 0.8);
       dummy.updateMatrix();
       im.setMatrixAt(placed, dummy.matrix);
-      c.setHSL(0.27 + R() * 0.05, 0.5, 0.35 + R() * 0.15);
+      c.setHSL(0.26 + R() * 0.05, 0.45, 0.42 + R() * 0.12);
       im.setColorAt(placed, c);
       placed++;
     }
@@ -586,7 +586,13 @@ export function buildWorld(track, opts = {}) {
     const p = new Float32Array(count * 3);
     for (let i = 0; i < count; i++) { p[i * 3] = (R() - 0.5) * 120; p[i * 3 + 1] = R() * 40; p[i * 3 + 2] = (R() - 0.5) * 120; }
     g.setAttribute('position', new THREE.BufferAttribute(p, 3));
-    const snow = new THREE.Points(g, new THREE.PointsMaterial({ color: 0xffffff, size: 0.25, transparent: true, opacity: 0.85 }));
+    const dot = document.createElement('canvas');
+    dot.width = dot.height = 32;
+    const dg = dot.getContext('2d');
+    const rg = dg.createRadialGradient(16, 16, 0, 16, 16, 16);
+    rg.addColorStop(0, 'rgba(255,255,255,1)'); rg.addColorStop(0.6, 'rgba(255,255,255,0.8)'); rg.addColorStop(1, 'rgba(255,255,255,0)');
+    dg.fillStyle = rg; dg.fillRect(0, 0, 32, 32);
+    const snow = new THREE.Points(g, new THREE.PointsMaterial({ color: 0xffffff, size: 0.22, map: new THREE.CanvasTexture(dot), transparent: true, depthWrite: false, opacity: 0.9 }));
     snow.frustumCulled = false;
     scene.add(snow);
     anim.push((dt, t, cam) => {

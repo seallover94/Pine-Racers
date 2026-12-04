@@ -120,27 +120,34 @@ export function buildCar(carId, paint, style = 'lowpoly') {
   const cockpit = new THREE.Group();
   const [cx, cy, cz] = L.cockpit;
   const dashM = m(style, 0x2a2d33);
-  cockpit.add(box(1.7, 0.28, 0.5, dashM, 0, cy - 0.22, cz + 0.75));
-  const gauges = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.18, 0.05), new THREE.MeshBasicMaterial({ color: 0x9fe7ff }));
-  gauges.position.set(cx, cy - 0.06, cz + 0.52);
-  gauges.rotation.x = -0.3;
+  // Dashboard top sits ~0.3m below eye level, about 0.9m ahead.
+  cockpit.add(box(1.8, 0.3, 0.6, dashM, 0, cy - 0.45, cz + 1.0));
+  const hoodLip = box(1.8, 0.05, 0.15, m(style, 0x1d1f23), 0, cy - 0.29, cz + 0.72);
+  cockpit.add(hoodLip);
+  const gauges = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 0.11), new THREE.MeshBasicMaterial({ color: 0x2b7fa0 }));
+  gauges.position.set(cx, cy - 0.33, cz + 0.76);
+  gauges.rotation.set(-0.5, Math.PI, 0);
   cockpit.add(gauges);
   const wheel = new THREE.Group();
-  wheel.add(new THREE.Mesh(new THREE.TorusGeometry(0.19, 0.03, 6, 14), dashM));
-  wheel.add(box(0.34, 0.04, 0.03, dashM));
-  wheel.add(box(0.04, 0.17, 0.03, dashM, 0, -0.08, 0));
-  wheel.position.set(cx, cy - 0.17, cz + 0.42);
-  wheel.rotation.x = -0.35;
+  wheel.add(new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.022, 6, 16), dashM));
+  wheel.add(box(0.3, 0.03, 0.02, dashM));
+  wheel.add(box(0.03, 0.15, 0.02, dashM, 0, -0.075, 0));
+  wheel.position.set(cx, cy - 0.38, cz + 0.58);
+  wheel.rotation.x = -0.45;
   cockpit.add(wheel);
   if (carId !== 'buggy') {
     const pil = m(style, 0x1d1f23);
     for (const s of [-1, 1]) {
-      const p = box(0.09, 0.85, 0.09, pil, s * 0.84, cy + 0.2, cz + 0.62);
-      p.rotation.x = -0.6;
+      const p = box(0.06, 0.8, 0.06, pil, s * 0.86, cy, cz + 0.85);
+      p.rotation.x = -0.55;
       cockpit.add(p);
     }
-    cockpit.add(box(1.7, 0.06, 0.12, pil, 0, cy + 0.53, cz + 0.32));
+    cockpit.add(box(1.75, 0.05, 0.1, pil, 0, cy + 0.33, cz + 0.62));
   }
+  // The outer body is hidden in cockpit view, so the cockpit carries its own hood.
+  const hoodTop = { rally: y0 + 0.56, muscle: y0 + 0.5, truck: y0 + 0.74, buggy: y0 + 0.66 }[carId] || y0 + 0.56;
+  const hoodLen = front - (cz + 1.3);
+  if (hoodLen > 0.2) cockpit.add(box(1.9, 0.06, hoodLen, paintM, 0, Math.min(hoodTop, cy - 0.35), cz + 1.3 + hoodLen / 2));
   cockpit.visible = false;
   car.add(cockpit);
 

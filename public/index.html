@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Pine Rush</title>
+  <meta name="description" content="Pine Rush: a low-poly arcade kart racer. Drift through forests and snowy ridges, solo or online.">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><path d='M32 4 10 40h14l-8 14h32l-8-14h14z' fill='%232f8a46'/><rect x='28' y='52' width='8' height='10' fill='%236b4a2f'/></svg>">
+  <link rel="stylesheet" href="/css/style.css">
+  <script type="importmap">{ "imports": { "three": "/vendor/three/build/three.module.js" } }</script>
+</head>
+<body>
+  <canvas id="view"></canvas>
+  <div id="hud" class="hud"></div>
+
+  <div id="loading" class="loading show"><div class="logo">PINE <span>RUSH</span></div><div class="bar"><i></i></div><div class="tip" id="loadingTip">Building the forest…</div></div>
+
+  <!-- Main menu -->
+  <section class="screen" id="screen-title">
+    <div class="topbar">
+      <div class="brand">PINE <span>RUSH</span></div>
+      <div class="acct">
+        <span class="coins" data-coins>🪙 0</span>
+        <button class="chip" data-nav="account" data-acct-btn>Sign in</button>
+      </div>
+    </div>
+    <div class="title-menu">
+      <h1 class="logo big">PINE <span>RUSH</span></h1>
+      <nav class="menu">
+        <button data-nav="online">Play Online</button>
+        <button data-nav="race">Race</button>
+        <button data-nav="free">Free Drive</button>
+        <button data-nav="garage">Garage</button>
+        <button data-nav="settings">Settings</button>
+        <button data-action="exit">Exit</button>
+      </nav>
+      <p class="hint">Keyboard, mouse and controllers all work. Hold <kbd>Space</kbd> (or <kbd>RB</kbd>) to drift.</p>
+    </div>
+  </section>
+
+  <!-- Race setup -->
+  <section class="screen" id="screen-race">
+    <div class="panel wide">
+      <header><button class="back" data-back>‹ Back</button><h2>Race</h2></header>
+      <div class="tabs" data-mode-tabs>
+        <button data-mode="grandprix" class="on">Grand Prix</button>
+        <button data-mode="timetrial">Time Trial</button>
+      </div>
+      <div class="cols">
+        <div>
+          <h3>Track</h3>
+          <div class="tracks" data-tracks></div>
+          <div class="gp-opts">
+            <label class="row">AI opponents <input type="range" min="0" max="7" step="1" value="5" data-ai><output data-ai-out>5</output></label>
+            <label class="row">Difficulty <select data-level><option value="easy">Easy</option><option value="medium" selected>Medium</option><option value="hard">Hard</option></select></label>
+            <label class="row">Laps <input type="range" min="1" max="5" step="1" value="3" data-laps><output data-laps-out>3</output></label>
+          </div>
+          <p class="tt-note">Time Trial: 3 laps, no items, and upgrades are switched off so every time on the board is fair. Your best lap is posted when you are signed in.</p>
+          <div class="car-line" data-carline></div>
+          <button class="primary" data-start-race>Start race</button>
+        </div>
+        <div class="board-wrap">
+          <h3>Best laps · <span data-board-track></span></h3>
+          <ol class="board" data-board></ol>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Free drive -->
+  <section class="screen" id="screen-free">
+    <div class="panel">
+      <header><button class="back" data-back>‹ Back</button><h2>Free Drive</h2></header>
+      <p class="muted">No timer, no rivals. Explore, practise drifting, grab items.</p>
+      <div class="tracks" data-free-tracks></div>
+      <div class="car-line" data-carline></div>
+      <button class="primary" data-start-free>Drive</button>
+    </div>
+  </section>
+
+  <!-- Garage -->
+  <section class="screen" id="screen-garage">
+    <div class="garage-ui">
+      <header class="garage-head"><button class="back" data-back>‹ Back</button><h2>Garage</h2><span class="coins" data-coins>🪙 0</span></header>
+      <div class="garage-left">
+        <div class="cars" data-cars></div>
+      </div>
+      <div class="garage-right">
+        <h3 data-car-name></h3>
+        <p class="muted" data-car-blurb></p>
+        <div class="stats" data-stats></div>
+        <h4>Paint</h4>
+        <div class="paints" data-paints></div>
+        <h4>Upgrades</h4>
+        <div class="upgrades" data-upgrades></div>
+        <div class="garage-action" data-garage-action></div>
+        <p class="msg" data-garage-msg></p>
+      </div>
+      <p class="drag-hint">Drag to rotate the car</p>
+    </div>
+  </section>
+
+  <!-- Settings -->
+  <section class="screen" id="screen-settings">
+    <div class="panel wide">
+      <header><button class="back" data-back>‹ Back</button><h2>Settings</h2></header>
+      <div class="tabs" data-settings-tabs></div>
+      <div class="settings-page" data-settings-page></div>
+      <div class="settings-foot"><button class="chip" data-reset-page>Reset this page</button></div>
+    </div>
+  </section>
+
+  <!-- Account -->
+  <section class="screen" id="screen-account">
+    <div class="panel narrow">
+      <header><button class="back" data-back>‹ Back</button><h2>Account</h2></header>
+      <div data-acct-out>
+        <div class="tabs"><button class="on" data-acct-tab="login">Sign in</button><button data-acct-tab="register">Create account</button></div>
+        <form data-acct-form autocomplete="on">
+          <label>Name <input name="name" autocomplete="username" maxlength="16" required></label>
+          <label>Password <input name="password" type="password" autocomplete="current-password" minlength="6" required></label>
+          <button class="primary" type="submit" data-acct-submit>Sign in</button>
+          <p class="msg" data-acct-msg></p>
+        </form>
+        <hr>
+        <label>Or play as a guest named <input data-guest-name maxlength="16"></label>
+        <p class="muted small">Guests keep coins and upgrades in this browser only. Sign in to post leaderboard times and keep your garage everywhere.</p>
+      </div>
+      <div data-acct-in hidden>
+        <p>Signed in as <b data-acct-name></b>.</p>
+        <button data-sign-out>Sign out</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Online -->
+  <section class="screen" id="screen-online">
+    <div class="panel wide">
+      <header><button class="back" data-back>‹ Back</button><h2>Play Online</h2><span class="muted" data-online-status></span></header>
+      <div class="online-lobby" data-lobby>
+        <div class="cols">
+          <div>
+            <div class="row gap">
+              <button class="primary" data-quick>Quick match</button>
+              <input data-join-code placeholder="Room code" maxlength="6" class="code">
+              <button data-join>Join</button>
+            </div>
+            <h3>Open rooms</h3>
+            <ul class="rooms" data-rooms><li class="muted">No rooms yet. Create one!</li></ul>
+            <h3>Create a room</h3>
+            <div class="create">
+              <label class="row">Name <input data-room-name maxlength="24" placeholder="My race"></label>
+              <label class="row">Track <select data-room-track><option value="pines">Whispering Pines</option><option value="sawmill">Sawmill Ridge</option></select></label>
+              <label class="row">Laps <input type="range" min="1" max="5" value="3" data-room-laps><output>3</output></label>
+              <label class="row">AI fill <input type="range" min="0" max="7" value="3" data-room-ai><output>3</output></label>
+              <label class="row">AI level <select data-room-level><option value="easy">Easy</option><option value="medium" selected>Medium</option><option value="hard">Hard</option></select></label>
+              <button data-create>Create room</button>
+            </div>
+          </div>
+          <div class="chat"><h3>Lobby chat</h3><div class="chat-log" data-chat-log></div><form data-chat-form><input data-chat-in maxlength="200" placeholder="Say hi…"><button>Send</button></form></div>
+        </div>
+      </div>
+      <div class="online-room" data-room hidden>
+        <div class="cols">
+          <div>
+            <h3 data-room-title></h3>
+            <p class="muted">Room code <b class="code" data-room-code></b> · share it with friends on the same server.</p>
+            <ul class="players" data-players></ul>
+            <div class="host-opts" data-host-opts>
+              <label class="row">Track <select data-h-track><option value="pines">Whispering Pines</option><option value="sawmill">Sawmill Ridge</option></select></label>
+              <label class="row">Laps <input type="range" min="1" max="5" data-h-laps><output></output></label>
+              <label class="row">AI fill <input type="range" min="0" max="7" data-h-ai><output></output></label>
+              <label class="row">AI level <select data-h-level><option value="easy">Easy</option><option value="medium">Medium</option><option value="hard">Hard</option></select></label>
+            </div>
+            <p class="muted" data-room-info></p>
+            <div class="row gap">
+              <button data-ready>Ready</button>
+              <button class="primary" data-room-start>Start race</button>
+              <button data-room-leave>Leave room</button>
+            </div>
+          </div>
+          <div class="chat"><h3>Room chat</h3><div class="chat-log" data-room-log></div><form data-room-chat><input maxlength="200" placeholder="Message…"><button>Send</button></form></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Results -->
+  <section class="screen" id="screen-results">
+    <div class="panel">
+      <h2 data-res-title>Finished!</h2>
+      <div data-res-body></div>
+      <div class="row gap">
+        <button class="primary" data-res-again>Race again</button>
+        <button data-res-menu>Main menu</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Exit -->
+  <section class="screen" id="screen-exit">
+    <div class="panel narrow center">
+      <h2>Thanks for playing!</h2>
+      <p class="muted">You can close this tab now.</p>
+      <button data-nav="title">Back to the menu</button>
+    </div>
+  </section>
+
+  <!-- Pause -->
+  <div class="overlay" id="pause">
+    <div class="panel narrow">
+      <h2>Paused</h2>
+      <p class="muted small" data-pause-note></p>
+      <nav class="menu">
+        <button data-pause="resume">Resume</button>
+        <button data-pause="restart">Restart</button>
+        <button data-pause="settings">Settings</button>
+        <button data-pause="vehicle">Change vehicle</button>
+        <button data-pause="menu">Main menu</button>
+      </nav>
+    </div>
+  </div>
+
+  <!-- Vehicle quick-pick (from pause) -->
+  <div class="overlay" id="vehicle">
+    <div class="panel">
+      <h2>Change vehicle</h2>
+      <div class="cars compact" data-quick-cars></div>
+      <div class="paints" data-quick-paints></div>
+      <div class="row gap"><button class="primary" data-vehicle-ok>Restart with this car</button><button data-vehicle-cancel>Cancel</button></div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+  <script type="module" src="/js/client/main.js"></script>
+</body>
+</html>

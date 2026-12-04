@@ -125,7 +125,8 @@ export function stepCar(car, input, dt, track, world = { broken: new Set() }) {
       endDrift(car, false);
     } else {
       const into = clamp(input.steer * d.dir, -1, 1);
-      d.charge += dt * st.driftCharge * (0.65 + 0.75 * Math.max(0, into));
+      // Steering into the drift charges faster, steering out of it slower.
+      d.charge += dt * st.driftCharge * (0.75 + (into > 0 ? 0.7 * into : 0.35 * into));
       let stage = 0;
       for (let s = 0; s < 3; s++) if (d.charge >= DRIFT.stageAt[s]) stage = s + 1;
       if (stage > d.stage) { d.stage = stage; ev.push({ type: 'driftStage', stage }); }
