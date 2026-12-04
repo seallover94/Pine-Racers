@@ -1,0 +1,17 @@
+{
+  "name": "pine-racers",
+  "version": "1.0.0",
+  "description": "Pine Rush - a low-poly arcade kart racer you can play in the browser, solo or online.",
+  "main": "server.js",
+  "type": "commonjs",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node test/run-tests.js"
+  },
+  "engines": { "node": ">=18" },
+  "license": "MIT",
+  "dependencies": {
+    "three": "0.160.0",
+    "ws": "8.16.0"
+  }
+}
