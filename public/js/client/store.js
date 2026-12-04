@@ -9,6 +9,9 @@ function guestDefault() {
   return { coins: 300, car: 'rally', paint: 'red', owned: { rally: { engine: 0, tyres: 0, brakes: 0 } } };
 }
 
+/** True on GitHub Pages (no server): single-player only, everything saved in this browser. */
+export const STATIC = location.hostname.endsWith('github.io') || new URLSearchParams(location.search).has('offline');
+
 export const account = {
   token: null,
   name: null,
@@ -50,6 +53,7 @@ async function call(path, body, method = body ? 'POST' : 'GET') {
 }
 
 export async function refreshProfile() {
+  if (STATIC && account.token) { account.token = null; account.name = null; loadGuest(); }
   if (!account.token) return;
   try {
     const d = await call('/api/profile');
@@ -130,6 +134,18 @@ export async function reward(place, racers) {
   return coins;
 }
 
+/** Personal best laps kept in this browser (used when there is no server). */
+export function localBests() {
+  try { return JSON.parse(localStorage.getItem('pinerush.bests') || '{}'); } catch { return {}; }
+}
+export function saveLocalBest(track, time, car) {
+  const all = localBests();
+  const prev = all[track];
+  const improved = !prev || time < prev.time;
+  if (improved) all[track] = { time, car, date: Date.now() };
+  try { localStorage.setItem('pinerush.bests', JSON.stringify(all)); } catch {}
+  return { improved, best: all[track] };
+}
 export async function getTimes(track) { return (await call('/api/times?track=' + track)).times; }
 export async function postTime(track, time, car) { return call('/api/times', { track, time, car }); }
 

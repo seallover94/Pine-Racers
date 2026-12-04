@@ -6,8 +6,18 @@
   <title>Pine Rush</title>
   <meta name="description" content="Pine Rush: a low-poly arcade kart racer. Drift through forests and snowy ridges, solo or online.">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><path d='M32 4 10 40h14l-8 14h32l-8-14h14z' fill='%232f8a46'/><rect x='28' y='52' width='8' height='10' fill='%236b4a2f'/></svg>">
-  <link rel="stylesheet" href="/css/style.css">
-  <script type="importmap">{ "imports": { "three": "/vendor/three/build/three.module.js" } }</script>
+  <link rel="stylesheet" href="css/style.css">
+  <script>
+    // On GitHub Pages there is no game server, so load three.js from a CDN.
+    (function () {
+      var statik = location.hostname.endsWith('github.io') || /[?&]offline/.test(location.search);
+      var three = statik ? 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js' : './vendor/three/build/three.module.js';
+      var s = document.createElement('script');
+      s.type = 'importmap';
+      s.textContent = JSON.stringify({ imports: { three: three } });
+      document.currentScript.after(s);
+    })();
+  </script>
 </head>
 <body>
   <canvas id="view"></canvas>
@@ -27,7 +37,7 @@
     <div class="title-menu">
       <h1 class="logo big">PINE <span>RUSH</span></h1>
       <nav class="menu">
-        <button data-nav="online">Play Online</button>
+        <button data-nav="online" data-online-btn>Play Online</button>
         <button data-nav="race">Race</button>
         <button data-nav="free">Free Drive</button>
         <button data-nav="garage">Garage</button>
@@ -232,6 +242,6 @@
   </div>
 
   <div class="toast" id="toast"></div>
-  <script type="module" src="/js/client/main.js"></script>
+  <script type="module" src="js/client/main.js"></script>
 </body>
 </html>

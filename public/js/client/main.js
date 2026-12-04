@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { TRACK_DEFS, TRACK_IDS, getTrack } from '../shared/tracks.js';
 import { CARS, CAR_IDS, PAINTS, UPGRADES, carStats, statBars } from '../shared/cars.js';
 import { settings, saveSettings, resetSettings, SETTINGS_PAGES, onSettingsChange } from './settings.js';
-import { account, displayName, signedIn, refreshProfile, login, register, logout, setGuestName, choose, buyCar, buyUpgrade, reward, getTimes, postTime, upgradesFor, CAR_COST } from './store.js';
+import { STATIC, localBests, saveLocalBest, account, displayName, signedIn, refreshProfile, login, register, logout, setGuestName, choose, buyCar, buyUpgrade, reward, getTimes, postTime, upgradesFor, CAR_COST } from './store.js';
 import { buildWorld } from './world.js';
 import { buildCar } from './carmesh.js';
 import { Race } from './race.js';
@@ -74,6 +74,7 @@ function back() {
 document.addEventListener('click', (e) => {
   initAudio();
   const nav = e.target.closest('[data-nav]');
+  if (nav && STATIC && nav.dataset.nav === 'online') { sfx.back(); toast('Online play is not in this test version yet. Try Race or Free Drive!'); return; }
   if (nav) { sfx.click(); show(nav.dataset.nav); }
   if (e.target.closest('[data-back]')) back();
   if (e.target.closest('[data-action="exit"]')) { sfx.click(); show('exit'); try { window.close(); } catch {} }
@@ -86,7 +87,9 @@ document.addEventListener('keydown', (e) => {
 function updateAcct() {
   $$('[data-coins]').forEach((el) => (el.textContent = '🪙 ' + account.profile.coins));
   const b = $('[data-acct-btn]');
-  b.textContent = signedIn() ? '👤 ' + account.name : 'Sign in · ' + displayName();
+  b.textContent = STATIC ? '👤 ' + displayName() : signedIn() ? '👤 ' + account.name : 'Sign in · ' + displayName();
+  const ob = $('[data-online-btn]');
+  if (STATIC && ob) { ob.innerHTML = 'Play Online <small style="opacity:.6;font-weight:500">· coming soon</small>'; ob.setAttribute('aria-disabled', 'true'); ob.style.opacity = '0.6'; }
 }
 
 // ------------------------------------------------------------------ menu background
@@ -178,6 +181,12 @@ async function loadBoard() {
   const list = $('[data-board]', raceEl);
   $('[data-board-track]', raceEl).textContent = TRACK_DEFS[state.track].name;
   list.innerHTML = '<li class="muted">Loading…</li>';
+  if (STATIC) {
+    const b = localBests()[state.track];
+    list.innerHTML = (b ? `<li class="me"><span>Your best <small class="muted">${CARS[b.car]?.name || ''}</small></span><span>${fmtTime(b.time)}</span></li>` : '<li class="muted">No lap set yet. Try Time Trial!</li>') +
+      '<li class="muted small">Shared leaderboards come with the online version. Your best lap is saved in this browser.</li>';
+    return;
+  }
   try {
     const times = await getTimes(state.track);
     list.innerHTML = times.length ? times.map((t) => `<li class="${t.name === account.name ? 'me' : ''}"><span>${esc(t.name)} <small class="muted">${CARS[t.car]?.name || ''}</small></span><span>${fmtTime(t.time)}</span></li>`).join('') : '<li class="muted">No times yet. Set the first one in Time Trial!</li>';
@@ -310,7 +319,10 @@ async function onRaceFinish(r) {
   if (r.mode === 'timetrial') {
     $('[data-res-title]', el).textContent = 'Time Trial complete';
     html += `<p class="res-big">${fmtTime(r.bestLap)}</p><p class="muted">Best lap · total ${fmtTime(r.time)}</p>`;
-    if (signedIn()) {
+    if (STATIC) {
+      const res = saveLocalBest(r.track, r.bestLap, r.car);
+      html += res.improved ? `<p>New personal best on ${TRACK_DEFS[r.track].name}!</p>` : `<p class="muted">Your best is still ${fmtTime(res.best.time)}.</p>`;
+    } else if (signedIn()) {
       try {
         const res = await postTime(r.track, r.bestLap, r.car);
         html += `<p>${res.improved ? `New personal best! You're <b>#${res.rank}</b> on ${TRACK_DEFS[r.track].name}.` : `Your best on the board is still faster (you're #${res.rank}).`}</p>`;
@@ -542,6 +554,13 @@ function renderAccount() {
   const inEl = $('[data-acct-in]'), outEl = $('[data-acct-out]');
   inEl.hidden = !signedIn();
   outEl.hidden = signedIn();
+  if (STATIC) {
+    $('[data-acct-form]').hidden = true;
+    $$('[data-acct-tab]').forEach((b) => (b.parentElement.hidden = true));
+    let note = $('[data-static-note]');
+    if (!note) { note = document.createElement('p'); note.className = 'muted'; note.dataset.staticNote = ''; outEl.prepend(note); }
+    note.textContent = 'Accounts come with the online version. In this test version your coins, cars and upgrades are saved in this browser.';
+  }
   $('[data-acct-name]').textContent = account.name || '';
   $$('[data-acct-tab]').forEach((b) => b.classList.toggle('on', b.dataset.acctTab === acctTab));
   $('[data-acct-submit]').textContent = acctTab === 'login' ? 'Sign in' : 'Create account';

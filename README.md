@@ -43,7 +43,13 @@ Then open **http://localhost:3000**. The server also prints a `http://192.168.x.
 - **Sound:** all generated live in the browser, including the engine, drift screech, boosts and a looping soundtrack.
 - **Accounts:** optional sign-in. Passwords are hashed with scrypt and logins are rate limited. Guests keep coins in their browser.
 
-## Put it online
+## Test version on GitHub Pages (single-player)
+
+Every push to `main` publishes the `public/` folder to GitHub Pages at **https://seallover94.github.io/Pine-Racers/**. GitHub Pages can't run the server, so that version is single-player: Grand Prix, Time Trial, Free Drive and the Garage all work, and coins, upgrades and best laps are saved in the player's browser. Online play, accounts and shared leaderboards are switched off there. To try that mode on your own computer, open `http://localhost:3000/?offline`.
+
+One-time setup: in the repository go to **Settings → Pages**, and under **Build and deployment → Source** choose **GitHub Actions**.
+
+## Put it online (full version)
 
 The repo includes `render.yaml` for [Render](https://render.com): create a new **Blueprint** from this repository and it will run `npm install` and `npm start`. Online play works over the same address (WebSockets are supported).
 
