@@ -252,6 +252,8 @@ function togglePause(force) {
   const pause = $('#pause');
   const open = force !== undefined ? force : !pause.classList.contains('show');
   if (race.phase === 'done' && open) return;
+  if (performance.now() - (togglePause.at || 0) < 300) return; // one button press, read twice
+  togglePause.at = performance.now();
   pause.classList.toggle('show', open);
   $('#vehicle').classList.remove('show');
   race.setPaused(open);

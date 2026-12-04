@@ -303,7 +303,7 @@ export class Race {
     for (const r of this.racers) {
       if (r.kind === 'remote') continue;
       let inp;
-      if (!racing) inp = { throttle: 0, brake: 1, steer: 0, drift: false };
+      if (!racing) inp = { throttle: 0, brake: 0, steer: 0, drift: false }; // wait on the line
       else if (r.kind === 'player' && !r.finished) inp = input;
       else {
         if (!r.brain) r.brain = makeBrain('hard', 0, 7);
