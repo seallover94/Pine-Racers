@@ -109,6 +109,9 @@ const AUTHED = {
 };
 
 async function api(req, res, route) {
+  // health check for hosts (Cloud Run, Render...): is the server up?
+  // Answered before the rate limits so frequent checks never get refused.
+  if (req.method === 'GET' && route === 'health') return json(res, 200, { ok: true, uptime: Math.round(process.uptime()) });
   const ip = clientIp(req);
   if (!apiLimit.take(ip)) return json(res, 429, { error: 'Slow down a little and try again.' });
   try {
