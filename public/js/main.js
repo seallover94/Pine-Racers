@@ -8,7 +8,8 @@ import { api, Net } from './net.js';
 import { LocalNet } from './localnet.js';
 import { sound } from './audio.js';
 import { settings, ACTIONS, keyName, DEFAULTS } from './settings.js';
-import { MenuPad, firstPad } from './input.js';
+import { MenuPad, firstPad, padName } from './input.js';
+import { initTouch, goFullscreen, enableTilt, IS_TOUCH, touchEnabled } from './touch.js';
 import {
   CARS, CAR_IDS, CAR_SHOP_ORDER, STARTER_CAR, PAINT_COLORS, MAX_PLAYERS, COUNTDOWN_MS, UPGRADES, UPGRADE_IDS, UPGRADE_MAX, WHEEL_STYLES, cleanStyle,
   upgradeMods, formatTime, ordinal, BOT_NAMES, randomStyle,
@@ -138,6 +139,12 @@ window.addEventListener('keydown', unlock);
 document.addEventListener('click', (e) => {
   if (e.target.closest('.btn, .seg button, .tab, .car, .swatches button, .nav-item, .track-card, .set-tabs button, .toggle')) sound.play('click');
 });
+document.addEventListener('click', (e) => {
+  if (!document.body.classList.contains('is-touch')) return;
+  if (!e.target.closest('.btn.primary, .nav-item, .track-card, #pause-resume')) return;
+  goFullscreen();
+  if (settings.get('touchSteer') === 'tilt') enableTilt();
+});
 document.addEventListener('focusin', (e) => {
   if (e.target.matches?.('.nav-item') && firstPad()) sound.play('hover');
 });
@@ -146,8 +153,8 @@ document.addEventListener('focusin', (e) => {
 // start up
 // ------------------------------------------------------------------
 async function boot() {
-  const touchOnly = matchMedia('(pointer: coarse)').matches && !matchMedia('(pointer: fine)').matches;
-  if (touchOnly) { show('nodesk'); return; }
+  initTouch();
+  if (touchEnabled()) $('pad-hint').textContent = 'Touch, keyboard or controller';
   show('loading');
   const msgs = ['Planting trees', 'Laying the road', 'Raising mountains', 'Warming up the engines'];
   let i = 0;
@@ -204,10 +211,11 @@ function onFrame(dt) {
   if (fpsAcc > 0.5) {
     fpsAcc = 0;
     if (S.racing && settings.get('showFps')) hud.fps(game.fps.value);
-    const pad = !!firstPad();
+    const p = firstPad(), pad = !!p;
     if (pad !== padSeen) {
+      if (padSeen !== false || pad) toast(pad ? `🎮 ${padName(p)} connected` : 'Controller disconnected');
       padSeen = pad;
-      $('pad-hint').textContent = pad ? 'Controller connected' : 'Keyboard or controller';
+      $('pad-hint').textContent = pad ? `${padName(p)} connected` : touchEnabled() ? 'Touch, keyboard or controller' : 'Keyboard or controller';
       if (S.screen === 'settings' && S.setTab === 'controls') renderSettings();
     }
   }
@@ -863,8 +871,16 @@ const SETTINGS_UI = {
     { type: 'padstatus' },
     { key: 'padSteerSens', label: 'Steering sensitivity', type: 'range', min: 0.5, max: 1.5, step: 0.05, fmt: pct },
     { key: 'padDeadzone', label: 'Stick dead zone', type: 'range', min: 0.05, max: 0.3, step: 0.01, fmt: pct },
-    { key: 'padVibration', label: 'Vibration', type: 'toggle' },
+    { key: 'padVibration', label: 'Vibration', hint: 'Controller rumble, and short buzzes on phones', type: 'toggle' },
     { type: 'padmap' },
+    { group: 'Touch screen', hint: 'Buttons on the screen for phones and tablets. Hold the phone sideways.' },
+    { key: 'touchControls', label: 'Touch controls', hint: 'Auto: shown on touch screens', type: 'select', options: [['auto', 'Auto'], ['on', 'Always on'], ['off', 'Off']] },
+    { key: 'touchSteer', label: 'Steering', hint: 'Slide: put your left thumb down anywhere and slide it sideways', type: 'select', options: [['slide', 'Slide thumb'], ['buttons', 'Arrow buttons'], ['tilt', 'Tilt the phone']] },
+    { key: 'touchAutoGas', label: 'Auto-accelerate', hint: 'On: the car drives itself forward; hold Brake to slow down. Off: adds a Gas button.', type: 'toggle' },
+    { key: 'touchSize', label: 'Button size', type: 'range', min: 0.75, max: 1.4, step: 0.05, fmt: pct },
+    { key: 'touchOpacity', label: 'Button opacity', type: 'range', min: 0.3, max: 1, step: 0.05, fmt: pct },
+    { key: 'touchFullscreen', label: 'Fullscreen on phones', hint: 'Goes fullscreen when you start, where the browser allows it', type: 'toggle' },
+    { type: 'touchmap' },
   ],
   camera: [
     { group: 'View' },
@@ -887,6 +903,7 @@ const SETTINGS_UI = {
     { key: 'showDriftMeter', label: 'Drift charge meter', type: 'toggle' },
     { key: 'showSplits', label: 'Checkpoint split times', type: 'toggle' },
     { key: 'showKeyHints', label: 'Control hints at the start', type: 'toggle' },
+    { key: 'uiScale', label: 'Menu and HUD size', hint: 'Small screens already get a smaller size automatically', type: 'range', min: 0.8, max: 1.2, step: 0.05, fmt: pct },
   ],
 };
 S.setTab = 'graphics';
@@ -927,6 +944,13 @@ function renderSettings() {
     if (it.type === 'padstatus') {
       const p = firstPad();
       rows.push(`<div class="set-row"><div class="lbl"><span>Controller</span></div><span class="pad-state ${p ? 'on' : ''}">${p ? escapeHtml(p.id.replace(/\(.*?\)/g, '').trim().slice(0, 40) || 'Connected') : 'None found: plug one in and press a button'}</span></div>`);
+      continue;
+    }
+    if (it.type === 'touchmap') {
+      rows.push(`<div class="pad-map">
+        <b>Left thumb</b><span>Steer (slide sideways)</span><b>DRIFT</b><span>Hold to drift, let go for a mini-turbo</span>
+        <b>BRAKE</b><span>Slow down, or reverse when stopped</span><b>ITEM</b><span>Use item</span>
+        <b>🎥</b><span>Change camera</span><b>↺</b><span>Back on the road</span><b>❚❚</b><span>Pause</span></div>`);
       continue;
     }
     if (it.type === 'padmap') {

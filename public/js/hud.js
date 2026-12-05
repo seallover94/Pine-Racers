@@ -102,10 +102,12 @@ export class Hud {
   keysHint() {
     const b = settings.get('bindings');
     const k = (a) => `<kbd>${keyName(b[a][0])}</kbd>`;
-    $('hud-keys').innerHTML = this.usingPad
+    $('hud-keys').innerHTML = this.usingTouch
+      ? 'Slide your left thumb to steer · hold <kbd>DRIFT</kbd> to drift · tap <kbd>ITEM</kbd> · hold <kbd>BRAKE</kbd> to slow down'
+      : this.usingPad
       ? '<kbd>RT</kbd> gas · <kbd>LT</kbd> brake · <kbd>RB</kbd> drift · <kbd>X</kbd> item · <kbd>Y</kbd> camera · <kbd>Start</kbd> pause'
       : `${k('throttle')}${k('left')}${k('brake')}${k('right')} drive · ${k('drift')} drift · ${k('item')} item · ${k('camera')} camera · ${k('reset')} reset · ${k('pause')} pause`;
-    $('hud-item-key').textContent = this.usingPad ? 'X' : keyName(b.item[0]);
+    $('hud-item-key').textContent = this.usingTouch ? 'TAP' : this.usingPad ? 'X' : keyName(b.item[0]);
   }
 
   boostFlash() { this.turbo(0); }
@@ -293,7 +295,7 @@ export class Hud {
   }
 
   update(s) {
-    if (s.usingPad !== this.usingPad) { this.usingPad = s.usingPad; this.keysHint(); }
+    if (s.usingPad !== this.usingPad || s.usingTouch !== this.usingTouch) { this.usingPad = s.usingPad; this.usingTouch = s.usingTouch; this.keysHint(); }
     if (s.place != null && s.place !== this.lastPlace) {
       const el = $('hud-pos');
       el.innerHTML = `${s.place}<sup>${ordinal(s.place).replace(/\d+/, '')}</sup><small>/ ${s.total}</small>`;

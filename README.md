@@ -1,6 +1,7 @@
 # Pine Rush
 
-A low-poly 3D kart racer that runs in the browser (computer only): a lobby with
+A low-poly 3D kart racer that runs in the browser on computers, phones and
+tablets: a lobby with
 rooms and chat, up to 8 racers with AI, items or pure racing, drifting with
 mini-turbos, cups, time trial, weather, ranked online races, cars to buy and
 upgrade.
@@ -20,6 +21,32 @@ your computer's address (for example http://192.168.1.20:3000).
 Accounts are saved in a SQLite database in `data/` (created on first run,
 never committed). A copy is saved every day in `data/backups/` and the last 7
 are kept. Old `users.json` saves are moved into the database automatically.
+
+## Controls
+
+You can drive with a keyboard, a controller or a touch screen, and switch between them at any time.
+
+| | Keyboard (change in Settings) | Controller | Touch |
+| --- | --- | --- | --- |
+| Accelerate | W / ↑ | RT or A | Automatic (or a Gas button) |
+| Brake / reverse | S / ↓ | LT or B | BRAKE |
+| Steer | A D / ← → | Left stick or D-pad | Slide your left thumb (or arrows, or tilt) |
+| Drift (hold) | Shift | RB or LB | DRIFT |
+| Use item | Space | X | ITEM |
+| Change camera | C | Y | 🎥 |
+| Back on the road | R | View | ↺ |
+| Look behind | Q | R3 | – |
+| Pause | Esc / P | Menu / Start | ❚❚ |
+
+**Controllers:** Xbox, PlayStation, Switch Pro and most others work in Chrome, Edge, Firefox and Safari.
+Press a button after connecting it. In menus, use the stick or D-pad to move, A to choose, B to go back,
+and LB / RB to switch tabs.
+
+**Phones and tablets:** hold the phone sideways. The touch buttons appear during a race; steering style,
+auto-accelerate, button size and opacity are under Settings → Controls → Touch screen. Menus are drawn smaller
+on small screens (adjust with Settings → Gameplay → Menu and HUD size), and a phone's first visit starts on
+lighter graphics. On Android the game goes fullscreen when you start a race. On iPhone, tap Share →
+**Add to Home Screen** and open it from there to play fullscreen.
 
 ## Putting it online
 
@@ -86,5 +113,6 @@ A ban signs the player out everywhere within 15 seconds.
 - `shared/`: code used by both the server and the browser: physics, tracks,
   the race referee, AI drivers, cars and items, cups, weather, ranked ratings,
   the chat filter
-- `public/`: the game in the browser (three.js), menus, HUD, sound
+- `public/`: the game in the browser (three.js), menus, HUD, sound; `public/js/input.js`
+  is keyboard and controller input, `public/js/touch.js` the touch controls
 - `public/assets/`: music, sound effects and car models (see `CREDITS.txt`)
