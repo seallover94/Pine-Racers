@@ -105,7 +105,7 @@ export function securityHeaders(req, res, importMapHash) {
 // CSP hash of the page's inline import map
 export function inlineScriptHash(html) {
   const m = html.match(/<script type="importmap">([\s\S]*?)<\/script>/);
-  return m ? 'sha256-' + crypto.createHash('sha256').update(m[1]).digest('base64') : null;
+  return m ? 'sha256-' + crypto.createHash('sha256').update(m[1].replace(/\r\n?/g, '\n')).digest('base64') : null;
 }
 
 // Does a WebSocket's Origin match the site? (Stops other websites from
