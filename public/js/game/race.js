@@ -409,7 +409,7 @@ export class RaceSession {
       return;
     }
     const prevCp = k.cp;
-    this.acc = (this.acc || 0) + Math.min(dt, 0.1);
+    this.acc = (this.acc || 0) + dt;
     while (this.acc >= STEP) {
       this.acc -= STEP;
       stepKart(k, input, STEP, track, this.phys);

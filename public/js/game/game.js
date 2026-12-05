@@ -385,15 +385,19 @@ export class Game {
   frame() {
     if (!this.world) return;
     const now = performance.now();
-    const dt = Math.min(0.05, (now - this.last) / 1000);
+    const elapsed = (now - this.last) / 1000;
+    const dt = Math.min(0.05, elapsed);
     this.last = now;
     this.time += dt;
-    this.fps.frames++; this.fps.acc += dt;
+    this.fps.frames++; this.fps.acc += elapsed;
     if (this.fps.acc > 0.5) { this.fps.value = this.fps.frames / this.fps.acc; this.fps.frames = 0; this.fps.acc = 0; }
 
     let scene = this.scene;
-    if (this.mode === 'race' && this.session) this.session.update(dt);
-    else if (this.mode === 'menu' && this.showKart) {
+    if (this.mode === 'race' && this.session) {
+      // Physics already runs in fixed steps. Allow it to catch up on slow
+      // frames, with a bound on work after a tab suspension.
+      this.session.update(Math.min(0.25, elapsed));
+    } else if (this.mode === 'menu' && this.showKart) {
       this.updateShowcase(dt);
       this.chimAcc = (this.chimAcc || 0) + dt;
       if (this.chimAcc > 0.2) { this.chimAcc = 0; this.effects.chimney(this.world.cabin.chimneyTop); }
