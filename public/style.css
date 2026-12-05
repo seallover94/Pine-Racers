@@ -478,3 +478,70 @@ body.photo #hud, body.photo #pause { display: none !important; }
 .daily-list li.done i { background: var(--good); border-color: var(--good); }
 .daily-list .rw { display: inline-flex; align-items: center; gap: 4px; font-family: var(--cond); font-size: 15px; color: var(--gold); }
 @media (max-width: 1100px) { .daily-card { display: none; } }
+
+/* =================== phones & touch =================== */
+/* Small screens: the menus and HUD are drawn smaller (--ui-zoom is set from the
+   screen size in touch.js); the 3D view keeps its full size. */
+:root { --ui-zoom: 1; }
+.screen, #hud, .overlay, .photo-bar, .toast { zoom: var(--ui-zoom); }
+html { overscroll-behavior: none; -webkit-text-size-adjust: 100%; }
+#scene { width: 100%; height: 100%; touch-action: none; }
+button, .t-btn, .nav-item { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+body.is-touch { -webkit-touch-callout: none; }
+body.is-touch #exit-btn { display: none; }
+input, textarea { user-select: text; -webkit-user-select: text; }
+/* Screens taller than the phone can scroll instead of being cut off. */
+body.small-screen .screen.show { overflow-y: auto; -webkit-overflow-scrolling: touch; }
+
+.touch { position: fixed; inset: 0; z-index: 12; display: none; pointer-events: none; touch-action: none; user-select: none; -webkit-user-select: none; --t-size: 1; --t-alpha: 0.75; font-family: var(--cond); }
+body.racing.touch-ui .touch { display: block; }
+body.photo .touch, body.settings-over-pause .touch { display: none !important; }
+.touch > * { pointer-events: auto; }
+.t-btn { position: absolute; display: flex; align-items: center; justify-content: center; border-radius: 50%; color: #fff; font-weight: 700; letter-spacing: 0.08em; font-size: calc(15px * var(--t-size));
+  background: rgba(10, 12, 16, 0.5); border: 2px solid rgba(255, 255, 255, 0.4); opacity: var(--t-alpha); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35); transition: transform 0.06s, background 0.1s; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.7); }
+.t-btn.down { transform: scale(0.92); background: rgba(255, 122, 48, 0.55); border-color: var(--accent); opacity: 1; }
+
+/* steering: the left part of the screen; a stick appears under the thumb */
+.t-steer { position: absolute; left: 0; bottom: 0; width: 45%; height: 70%; }
+.t-base { position: absolute; width: calc(150px * var(--t-size)); height: calc(150px * var(--t-size)); margin: calc(-75px * var(--t-size)) 0 0 calc(-75px * var(--t-size));
+  border-radius: 50%; border: 2px solid rgba(255, 255, 255, 0.35); background: rgba(0, 0, 0, 0.18); display: none; pointer-events: none; }
+.t-base.on { display: block; }
+.t-knob { position: absolute; left: 50%; top: 50%; width: calc(62px * var(--t-size)); height: calc(62px * var(--t-size)); margin: calc(-31px * var(--t-size)) 0 0 calc(-31px * var(--t-size));
+  border-radius: 50%; background: rgba(255, 255, 255, 0.8); box-shadow: 0 2px 10px rgba(0, 0, 0, 0.4); }
+.t-steer-label, .t-tilt-label { position: absolute; left: max(26px, env(safe-area-inset-left)); bottom: calc(20px + env(safe-area-inset-bottom)); color: rgba(255, 255, 255, 0.5); font-weight: 700; letter-spacing: 0.14em; font-size: 13px; text-transform: uppercase; text-shadow: 0 1px 3px #000; pointer-events: none; }
+.t-base.on + .t-steer-label { display: none; }
+.touch:not([data-steer="slide"]) .t-steer { display: none; }
+.t-arrows, .t-tilt-label { display: none; }
+.touch[data-steer="buttons"] .t-arrows { display: block; }
+.touch[data-steer="tilt"] .t-tilt-label { display: block; }
+.t-left, .t-right { width: calc(86px * var(--t-size)); height: calc(86px * var(--t-size)); bottom: calc(18px + env(safe-area-inset-bottom)); font-size: calc(28px * var(--t-size)); border-radius: 22px; }
+.t-left { left: max(18px, env(safe-area-inset-left)); }
+.t-right { left: calc(max(18px, env(safe-area-inset-left)) + 100px * var(--t-size)); }
+
+/* right thumb: Drift is the big one, Brake beside it, Item above */
+.t-pad { position: absolute; right: max(14px, env(safe-area-inset-right)); bottom: calc(14px + env(safe-area-inset-bottom)); width: calc(250px * var(--t-size)); height: calc(220px * var(--t-size)); pointer-events: none; }
+.t-pad .t-btn { pointer-events: auto; }
+.t-drift { right: 0; bottom: 0; width: calc(108px * var(--t-size)); height: calc(108px * var(--t-size)); font-size: calc(17px * var(--t-size)); }
+.t-brake { right: calc(120px * var(--t-size)); bottom: 0; width: calc(78px * var(--t-size)); height: calc(78px * var(--t-size)); }
+.t-item { right: calc(16px * var(--t-size)); bottom: calc(120px * var(--t-size)); width: calc(78px * var(--t-size)); height: calc(78px * var(--t-size)); }
+.t-gas { right: calc(120px * var(--t-size)); bottom: calc(90px * var(--t-size)); width: calc(78px * var(--t-size)); height: calc(78px * var(--t-size)); }
+.touch.autogas .t-gas { display: none; }
+.t-top { position: absolute; display: flex; gap: 8px; }
+.t-top .t-btn { position: static; width: 40px; height: 40px; border-radius: 8px; font-size: 18px; border-width: 1px; }
+
+/* held upright: ask for landscape */
+.t-rotate { display: none; position: absolute; inset: 0; background: rgba(8, 10, 14, 0.94); z-index: 2; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 24px; font-size: 18px; font-weight: 600; letter-spacing: 0.04em; }
+.t-rotate-icon { font-size: 54px; margin-bottom: 8px; }
+@media (orientation: portrait) { body.racing.touch-ui .t-rotate { display: flex; } }
+
+/* the HUD moves out of the thumbs' way */
+body.touch-ui .hud-br { right: auto; left: 50%; bottom: 0; transform: translateX(-50%) scale(0.72); transform-origin: bottom center; }
+body.touch-ui .hud-bl { bottom: auto; top: 118px; padding: 6px; }
+body.touch-ui #hud-pause { width: 56px; height: 56px; }
+body.touch-ui .hud-bl canvas { width: 140px; height: 140px; }
+body.touch-ui .keys-hint { bottom: auto; top: 140px; white-space: normal; max-width: 60vw; text-align: center; }
+body.touch-ui.small-screen .standings { display: none; }
+body.touch-ui:not(.small-screen) .hud-bl { top: auto; bottom: 22px; left: 50%; transform: translateX(-160%); }
+.rotate-note { display: none; position: fixed; inset: 0; z-index: 60; background: #0b0d11; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 24px; font-family: var(--cond); font-size: 20px; font-weight: 600; letter-spacing: 0.04em; }
+@media (orientation: portrait) and (max-width: 600px) { body.is-touch .rotate-note { display: flex; } }

@@ -880,7 +880,7 @@ export class RaceSession {
       item: this.item, itemUses: this.itemUses, roulette: this.roulette, wrongWay: this.wrongWay > 1.2,
       drift: k.drift ? driftLevel(k.driftCharge) : -1, driftCharge: k.driftCharge,
       standings, dots, ents, finished: this.finished, started: rt >= 0,
-      odometer: this.odometer, usingPad: this.controls.usingPad,
+      odometer: this.odometer, usingPad: this.controls.usingPad, usingTouch: this.controls.usingTouch,
     });
   }
 
@@ -963,17 +963,18 @@ export class RaceSession {
   startTutorial() {
     const kb = (a) => keyName(settings.get('bindings')[a][0]);
     const pad = () => this.controls.usingPad;
+    const tch = () => this.controls.usingTouch;
     const k = this.k;
     this.tutorial = { i: -1, t: 0, steer: 0, brake: 0, drift: 0, turbo: 0, camChanged: false };
     this.tutorialSteps = [
-      { text: () => pad() ? 'Squeeze RT to accelerate.' : `Hold ${kb('throttle')} to accelerate.`, done: () => k.speed > 14 },
-      { text: () => pad() ? 'Steer with the left stick.' : `Steer with ${kb('left')} and ${kb('right')}. Follow the road.`, done: (T, dt) => (T.steer += Math.abs(k.steer) > 0.4 ? dt : 0) > 1.2 },
-      { text: () => pad() ? 'Slow down with LT.' : `Brake with ${kb('brake')}.`, done: (T, dt) => (T.brake += this.lastInput && this.lastInput.down && k.speed > 4 ? dt : 0) > 0.5 },
-      { text: () => `Drift: hold ${pad() ? 'RB' : kb('drift')} and steer, at speed. The car slides sideways.`, done: (T, dt) => (T.drift += k.drift ? dt : 0) > 1.0 },
+      { text: () => tch() ? (settings.get('touchAutoGas') ? 'The car accelerates by itself. Let it build up speed.' : 'Hold GAS to accelerate.') : pad() ? 'Squeeze RT to accelerate.' : `Hold ${kb('throttle')} to accelerate.`, done: () => k.speed > 14 },
+      { text: () => tch() ? 'Steer: put your left thumb down and slide it left or right. Follow the road.' : pad() ? 'Steer with the left stick.' : `Steer with ${kb('left')} and ${kb('right')}. Follow the road.`, done: (T, dt) => (T.steer += Math.abs(k.steer) > 0.4 ? dt : 0) > 1.2 },
+      { text: () => tch() ? 'Hold BRAKE to slow down.' : pad() ? 'Slow down with LT.' : `Brake with ${kb('brake')}.`, done: (T, dt) => (T.brake += this.lastInput && this.lastInput.down && k.speed > 4 ? dt : 0) > 0.5 },
+      { text: () => `Drift: hold ${tch() ? 'DRIFT' : pad() ? 'RB' : kb('drift')} and steer, at speed. The car slides sideways.`, done: (T, dt) => (T.drift += k.drift ? dt : 0) > 1.0 },
       { text: () => 'Keep holding the drift. Blue sparks, then orange, then purple: the longer the drift, the bigger the boost.', done: () => k.drift && driftLevel(k.driftCharge) >= 2 },
-      { text: () => `Now let go of ${pad() ? 'RB' : kb('drift')}: that fires a mini-turbo.`, done: (T) => T.turbo >= 1 },
-      { text: () => `Press ${pad() ? 'Y' : kb('camera')} to change the camera. Try them all, then pick your favourite.`, done: (T) => T.camChanged },
-      { text: () => `Stuck or off the track? ${pad() ? 'The View button' : kb('reset')} puts you back on the road. In races, drive through the item boxes and use items with ${pad() ? 'X' : kb('item')}.`, done: (T) => T.t > 6 },
+      { text: () => `Now let go of ${tch() ? 'DRIFT' : pad() ? 'RB' : kb('drift')}: that fires a mini-turbo.`, done: (T) => T.turbo >= 1 },
+      { text: () => `${tch() ? 'Tap 🎥' : `Press ${pad() ? 'Y' : kb('camera')}`} to change the camera. Try them all, then pick your favourite.`, done: (T) => T.camChanged },
+      { text: () => `Stuck or off the track? ${tch() ? 'The ↺ button' : pad() ? 'The View button' : kb('reset')} puts you back on the road. In races, drive through the item boxes and use items with ${tch() ? 'ITEM' : pad() ? 'X' : kb('item')}.`, done: (T) => T.t > 6 },
     ];
     this.nextTutorialStep();
   }

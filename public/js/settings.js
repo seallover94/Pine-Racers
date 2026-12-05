@@ -38,6 +38,14 @@ export const DEFAULTS = {
   keySteerSens: 1,          // keyboard: how fast the steering winds in (0.5 .. 1.5)
   padDeadzone: 0.12,        // 0.05 .. 0.3
   padVibration: true,
+  // touch (phones and tablets)
+  touchControls: 'auto',    // auto | on | off
+  touchSteer: 'slide',      // slide | buttons | tilt
+  touchAutoGas: true,
+  touchSize: 1,             // 0.75 .. 1.4
+  touchOpacity: 0.75,       // 0.3 .. 1
+  touchFullscreen: true,
+  uiScale: 1,               // 0.8 .. 1.2, on top of the automatic size for small screens
   // camera
   camera: 'chase',          // chase | hood | cockpit
   fov: 68,                  // 55 .. 90
@@ -68,6 +76,8 @@ class Settings {
         // keep any new actions added since the save
         this.values.bindings = { ...clone(DEFAULTS.bindings), ...(saved.bindings || {}) };
       } else {
+        // a phone or tablet's first visit: lighter graphics so the race stays smooth
+        if (matchMedia('(pointer: coarse)').matches) Object.assign(this.values, { quality: 'low', shadows: false, bloom: false, renderScale: 0.85 });
         // carry over the older separate keys
         const q = localStorage.getItem('pr_quality');
         if (q) this.values.quality = q;

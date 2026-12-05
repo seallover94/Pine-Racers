@@ -1,9 +1,10 @@
-// Keyboard + controller input for driving, using the bindings from Settings.
+// Keyboard, controller and touch input for driving, using the bindings from Settings.
 // Controller (standard layout, e.g. Xbox / PlayStation):
 //   RT accelerate · LT brake · left stick / d-pad steer · RB or LB drift
 //   A accelerate · B brake · X item · Y camera · R3 look behind
 //   View/Select reset · Menu/Start pause
 import { settings } from './settings.js';
+import { readTouch, takeTouch, releaseTouch, buzz, lastTouch, touchEnabled } from './touch.js';
 
 const PAD = {
   a: 0, b: 1, x: 2, y: 3, lb: 4, rb: 5, lt: 6, rt: 7, back: 8, start: 9, ls: 10, rs: 11,
@@ -28,6 +29,9 @@ export class Controls {
     this.padPrev = [];
     this.pad = null;
     this.usingPad = false;
+    this.usingTouch = touchEnabled() && !firstPad();
+    this.touchSeen = lastTouch();
+    releaseTouch();
     this.onKey = (e) => {
       if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT')) return;
       const code = e.code;
@@ -35,6 +39,7 @@ export class Controls {
         if (!this.down.has(code)) this.pressedKeys.add(code);
         this.down.add(code);
         this.usingPad = false;
+        this.usingTouch = false;
         if (this.isBound(code) || code === 'Space' || code.startsWith('Arrow')) e.preventDefault();
       } else this.down.delete(code);
     };
@@ -55,6 +60,7 @@ export class Controls {
 
   // Call once per frame before reading
   poll() {
+    if (lastTouch() > this.touchSeen) { this.touchSeen = lastTouch(); this.usingTouch = true; this.usingPad = false; }
     const p = firstPad();
     this.pad = p;
     if (!p) return;
@@ -62,7 +68,7 @@ export class Controls {
     for (const [action, list] of Object.entries(PAD_ACTIONS)) {
       if (list.some((i) => now[i] && !this.padPrev[i])) this.pressedActions.add(action);
     }
-    if (now.some((v, i) => v && !this.padPrev[i]) || Math.abs(p.axes[0] || 0) > 0.4) this.usingPad = true;
+    if (now.some((v, i) => v && !this.padPrev[i]) || Math.abs(p.axes[0] || 0) > 0.4) { this.usingPad = true; this.usingTouch = false; }
     this.padPrev = now;
   }
 
@@ -70,9 +76,10 @@ export class Controls {
   took(action) {
     const viaKey = this.keys(action).some((c) => c && this.pressedKeys.has(c));
     const viaPad = this.pressedActions.has(action);
+    const viaTouch = takeTouch(action);
     if (viaKey) for (const c of this.keys(action)) this.pressedKeys.delete(c);
     this.pressedActions.delete(action);
-    return viaKey || viaPad;
+    return viaKey || viaPad || viaTouch;
   }
 
   endFrame() { this.pressedKeys.clear(); this.pressedActions.clear(); }
@@ -122,6 +129,13 @@ export class Controls {
         input.drift = input.drift || btn(PAD.rb) > 0.5 || btn(PAD.lb) > 0.5;
       }
     }
+    const t = readTouch();
+    if (t) {
+      if (Math.abs(t.steer) > Math.abs(input.steer)) input.steer = t.steer;
+      if (t.gas) { input.up = true; input.throttle = 1; }
+      if (t.brake) { input.down = true; input.brake = 1; if (!held(this, 'throttle')) { input.up = false; input.throttle = 0; } }
+      input.drift = input.drift || t.drift;
+    }
     return input;
   }
 
@@ -134,11 +148,16 @@ export class Controls {
     if (!settings.get('padVibration')) return;
     const p = this.pad;
     const act = p && p.vibrationActuator;
-    if (!act || !act.playEffect) return;
+    if (this.usingTouch || !act || !act.playEffect) {
+      // phones: a short buzz for the bigger bumps only
+      if (this.usingTouch && strength >= 0.35) buzz(Math.min(60, ms / 3));
+      return;
+    }
     act.playEffect('dual-rumble', { duration: ms, strongMagnitude: Math.min(1, strength), weakMagnitude: Math.min(1, strength * 0.7) }).catch(() => {});
   }
 
   dispose() {
+    releaseTouch();
     window.removeEventListener('keydown', this.onKey);
     window.removeEventListener('keyup', this.onKey);
     window.removeEventListener('blur', this.onBlur);
@@ -188,6 +207,33 @@ export class MenuPad {
       }
     }
     if (root && edge(PAD.b)) root.querySelector('[data-back]')?.click();
+    if (root && (edge(PAD.lb) || edge(PAD.rb))) switchTab(root, edge(PAD.rb) ? 1 : -1);
     this.prev = now;
   }
+}
+
+function held(ctl, action) { return ctl.held(action); }
+
+// LB / RB in menus: move to the previous / next tab (Settings pages, race types, ...)
+function switchTab(root, dir) {
+  const groups = [...root.querySelectorAll('.set-tabs, .tabs')].filter((g) => g.offsetParent !== null);
+  for (const g of groups) {
+    const tabs = [...g.querySelectorAll('button')].filter((b) => !b.disabled && b.offsetParent !== null);
+    const i = tabs.findIndex((b) => b.classList.contains('on'));
+    if (i < 0 || tabs.length < 2) continue;
+    const next = tabs[(i + dir + tabs.length) % tabs.length];
+    next.click();
+    next.focus();
+    return;
+  }
+}
+
+/** A friendly name for a controller, from the id the browser reports. */
+export function padName(p) {
+  const id = String(p?.id || '').toLowerCase();
+  if (/dualsense|dualshock|playstation|054c/.test(id)) return 'PlayStation controller';
+  if (/xbox|xinput|045e/.test(id)) return 'Xbox controller';
+  if (/pro controller|nintendo|joy-con|057e/.test(id)) return 'Switch controller';
+  if (/8bitdo|2dc8/.test(id)) return '8BitDo controller';
+  return 'Controller';
 }
