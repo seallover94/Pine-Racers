@@ -8,13 +8,16 @@ import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { Accounts } from './accounts.js';
 import { Lobby } from './rooms.js';
+import zlib from 'node:zlib';
 import { UserError, Limiter, clientIp, securityHeaders, inlineScriptHash, originOk } from './security.js';
+import { openStore } from './db.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = Number(process.env.PORT) || 3000;
 const DATA_DIR = process.env.DATA_DIR || path.join(ROOT, 'data');
 
-const accounts = new Accounts(DATA_DIR);
+// Accounts live in SQLite (data/) or, with STORE=firestore, in Google Firestore
+const accounts = new Accounts(await openStore(DATA_DIR));
 const lobby = new Lobby(accounts);
 
 // The CSP allows the page's one inline script (its import map) by hash
@@ -43,6 +46,29 @@ const wsPerIp = new Map();                         // open game connections per 
 const MAX_WS_PER_IP = 6;
 const MAX_WS_TOTAL = 2000;
 
+// ---------------------------------------------------------------- compression
+const COMPRESSIBLE = new Set(['.html', '.js', '.css', '.json', '.svg', '.obj', '.txt']);
+const zipped = new Map(); // file|etag|encoding -> compressed bytes (made once, reused)
+function pickEncoding(accept = '') {
+  if (/\bbr\b/.test(accept)) return 'br';
+  if (/\bgzip\b/.test(accept)) return 'gzip';
+  return null;
+}
+function compressed(file, etag, enc, done) {
+  const key = `${file}|${etag}|${enc}`;
+  if (zipped.has(key)) { done(null, zipped.get(key)); return; }
+  fs.readFile(file, (err, data) => {
+    if (err) { done(err); return; }
+    const finish = (zErr, buf) => {
+      if (zErr) { done(zErr); return; }
+      zipped.set(key, buf);
+      done(null, buf);
+    };
+    if (enc === 'br') zlib.brotliCompress(data, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 9 } }, finish);
+    else zlib.gzip(data, { level: 9 }, finish);
+  });
+}
+
 function serveStatic(req, res) {
   if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405, { Allow: 'GET, HEAD' }); res.end(); return; }
   let url;
@@ -55,11 +81,30 @@ function serveStatic(req, res) {
     if (file !== s.dir && !file.startsWith(s.dir + path.sep)) break; // no escaping the folder
     fs.stat(file, (err, st) => {
       if (err || !st.isFile()) { res.writeHead(404); res.end('Not found'); return; }
-      res.writeHead(200, {
-        'Content-Type': TYPES[path.extname(file)] || 'application/octet-stream',
-        'Cache-Control': s.prefix === '/vendor/three/' ? 'public, max-age=86400' : 'no-cache',
-        'Content-Length': st.size,
-      });
+      const ext = path.extname(file);
+      // Bandwidth costs money on a host, so: big files (models, music, the 3D
+      // engine) are cached by the browser for a week, everything else is
+      // re-checked but only sent again when it changed (ETag), and text files
+      // are sent compressed.
+      const etag = `"${st.size.toString(36)}-${Math.floor(st.mtimeMs).toString(36)}"`;
+      const longCache = url.startsWith('/assets/') || url.startsWith('/vendor/');
+      const headers = {
+        'Content-Type': TYPES[ext] || 'application/octet-stream',
+        'Cache-Control': longCache ? 'public, max-age=604800' : 'no-cache',
+        ETag: etag,
+        Vary: 'Accept-Encoding',
+      };
+      if (req.headers['if-none-match'] === etag) { res.writeHead(304, headers); res.end(); return; }
+      const enc = COMPRESSIBLE.has(ext) ? pickEncoding(req.headers['accept-encoding']) : null;
+      if (enc) {
+        compressed(file, etag, enc, (cErr, buf) => {
+          if (cErr) { res.writeHead(500); res.end(); return; }
+          res.writeHead(200, { ...headers, 'Content-Encoding': enc, 'Content-Length': buf.length });
+          res.end(req.method === 'HEAD' ? undefined : buf);
+        });
+        return;
+      }
+      res.writeHead(200, { ...headers, 'Content-Length': st.size });
       if (req.method === 'HEAD') { res.end(); return; }
       const stream = fs.createReadStream(file);
       stream.on('error', () => res.destroy());
@@ -105,7 +150,7 @@ const AUTHED = {
   'POST upgrade': (key, b) => { accounts.buyUpgrade(key, String(b.car || ''), String(b.part || '')); return { profile: accounts.profile(key) }; },
   'POST cup-finish': (key, b) => { const coins = accounts.cupFinish(key, String(b.cup || ''), b.place); return { coins, profile: accounts.profile(key) }; },
   'POST buy-car': (key, b) => { accounts.buyCar(key, String(b.car || '')); return { profile: accounts.profile(key) }; },
-  'GET me': (key) => ({ profile: accounts.profile(key) }),
+  'GET me': async (key) => { await accounts.refreshUser(key); return { profile: accounts.profile(key) }; },
 };
 
 async function api(req, res, route) {
@@ -140,7 +185,7 @@ async function api(req, res, route) {
     const key = accounts.check(tokenOf(req));
     if (!key) return json(res, 401, { error: 'Please sign in again.' });
     const b = req.method === 'POST' ? await readBody(req) : {};
-    return json(res, 200, handler(key, b, req));
+    return json(res, 200, await handler(key, b, req));
   } catch (e) {
     if (e instanceof UserError) return json(res, 400, { error: e.message });
     console.error('API error:', route, e);
@@ -222,8 +267,14 @@ server.listen(PORT, () => {
 process.on('uncaughtException', (e) => console.error('Unexpected error (kept running):', e));
 process.on('unhandledRejection', (e) => console.error('Unexpected rejection (kept running):', e));
 
-function shutdown() {
-  accounts.close();
+// Cloud Run gives a server 10 seconds after asking it to stop: save
+// everything that's still waiting, then exit.
+let stopping = false;
+async function shutdown() {
+  if (stopping) return;
+  stopping = true;
+  const timeout = new Promise((r) => setTimeout(r, 8000));
+  try { await Promise.race([Promise.resolve(accounts.close()), timeout]); } catch (e) { console.error('Saving on shutdown failed:', e.message); }
   process.exit(0);
 }
 process.on('SIGINT', shutdown);

@@ -25,13 +25,15 @@ export function minLapMs(trackId) {
 }
 
 export class Accounts {
-  constructor(dataDir) {
-    this.store = new Store(dataDir);
+  // store: an opened Store (SQLite) or FirestoreStore; a folder path opens SQLite there
+  constructor(store) {
+    this.store = typeof store === 'string' ? new Store(store) : store;
     const moved = this.store.migrateJson();
     if (moved) console.log(`  Moved ${moved} accounts from users.json into the database.`);
     this.users = this.store.loadUsers();          // key: lowercase username (no prototype, so no "__proto__" tricks)
     this.sessions = this.store.loadSessions();    // key: sha256(token)
     this.saved = new Map();                       // key -> JSON last written, to write only what changed
+    this.savedAt = new Map();                     // key -> when this server last wrote it
     for (const [k, u] of Object.entries(this.users)) { upgradeOld(u); this.saved.set(k, JSON.stringify(u)); }
     this.saveTimer = null;
     this.attempts = new Map();     // ip -> failed logins
@@ -64,14 +66,36 @@ export class Accounts {
     }
     try {
       this.store.saveUsers(changed);
-      for (const [k, json] of changed) this.saved.set(k, json);
+      const now = Date.now();
+      for (const [k, json] of changed) { this.saved.set(k, json); this.savedAt.set(k, now); }
     } catch (e) {
       console.error('Saving accounts failed (will retry):', e.message);
       this.save();
     }
   }
 
-  close() { this.flush(); this.store.close(); }
+  // (returns a promise with Firestore: wait for it so the last saves land)
+  close() { this.flush(); return this.store.close(); }
+
+  // When the game runs on more than one server for a moment (Cloud Run while
+  // a new version starts), an account can change on the other one. Signing
+  // in picks up the newest copy from the database. (SQLite has one server, so
+  // there is nothing to do.)
+  async refreshUser(key) {
+    if (!this.store.fetchUser || !this.users[key]) return;
+    // changes here that aren't saved yet always win: never swap them for an older copy
+    if (JSON.stringify(this.users[key]) !== this.saved.get(key)) return;
+    const fresh = await this.store.fetchUser(key);
+    if (!fresh || JSON.stringify(this.users[key]) !== this.saved.get(key)) return;
+    const json = JSON.stringify(fresh.user);
+    if (json === this.saved.get(key)) return;
+    if (fresh.updated > (this.savedAt.get(key) || 0)) {
+      upgradeOld(fresh.user);
+      this.users[key] = fresh.user;
+      this.saved.set(key, JSON.stringify(fresh.user));
+      this.savedAt.set(key, fresh.updated);
+    }
+  }
 
   // ---------------------------------------------------------------- sign in
   rateLimited(ip) {

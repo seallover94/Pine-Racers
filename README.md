@@ -23,7 +23,11 @@ are kept. Old `users.json` saves are moved into the database automatically.
 
 ## Putting it online
 
-On a host (Railway, Render, Fly.io, a VPS):
+**Google Cloud Run (near-free, scales to zero):** see
+[docs/CLOUD_RUN.md](docs/CLOUD_RUN.md). Accounts go in Firestore
+(`STORE=firestore`), so nothing is lost when the server sleeps.
+
+On a host with a disk that survives restarts (Railway, Fly.io, a VPS):
 
 | Setting | Value | Why |
 | --- | --- | --- |

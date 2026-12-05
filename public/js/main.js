@@ -1496,6 +1496,22 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden && S.racing && S.lastRace?.kind !== 'online' && game.session && !game.session.finished) game.session.setPaused(true);
 });
 
+// A tab left open in the background lets go of the online connection after
+// 3 minutes (unless you're in a room or an online race), so the server can
+// go to sleep and cost nothing. It reconnects as soon as you come back.
+let idleTimer = null;
+document.addEventListener('visibilitychange', () => {
+  clearTimeout(idleTimer);
+  if (document.hidden) {
+    idleTimer = setTimeout(() => {
+      if (document.hidden && !S.room && !(S.racing && S.lastRace?.kind === 'online') && net.wantOpen) { S.netAsleep = true; net.disconnect(); }
+    }, 180000);
+  } else if (S.netAsleep) {
+    S.netAsleep = false;
+    if (S.profile) net.connect();
+  }
+});
+
 window.addEventListener('beforeunload', (e) => {
   if (S.racing && S.lastRace?.kind === 'online') { e.preventDefault(); e.returnValue = ''; }
 });

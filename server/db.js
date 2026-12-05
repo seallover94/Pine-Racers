@@ -7,6 +7,16 @@ import { DatabaseSync } from 'node:sqlite';
 
 const BACKUP_DAYS = 7;
 
+// Picks where accounts are kept: Firestore when STORE=firestore (for Cloud
+// Run, whose disk is wiped), otherwise this SQLite file.
+export async function openStore(dir) {
+  if (String(process.env.STORE || '').toLowerCase() === 'firestore') {
+    const { FirestoreStore } = await import('./firestore.js');
+    return FirestoreStore.open();
+  }
+  return new Store(dir);
+}
+
 export class Store {
   constructor(dir) {
     fs.mkdirSync(dir, { recursive: true });
@@ -75,6 +85,10 @@ export class Store {
   }
 
   deleteUser(key) { this.q.delUser.run(key); this.q.delUserSessions.run(key); }
+  getUser(key) {
+    const row = this.db.prepare('SELECT data FROM users WHERE key = ?').get(key);
+    return row ? JSON.parse(row.data) : null;
+  }
 
   // ---- sessions ----
   loadSessions() {
